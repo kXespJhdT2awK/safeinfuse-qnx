@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TwinPump studio</title>
+<style>
+:root{--bg:#0b0f14;--line:#243142;--text:#e6edf3;--muted:#8b9bb0;--teal:#3fd0c9;
+  --sans:-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"SF Mono",Menlo,Consolas,monospace}
+html,body{margin:0;width:1920px;height:1080px;background:var(--bg);overflow:hidden;color:var(--text);font-family:var(--sans)}
+#bar{position:absolute;left:0;top:0;width:1920px;height:44px;display:flex;align-items:center;gap:16px;padding:0 24px;box-sizing:border-box;
+  background:#0e141b;border-bottom:1px solid var(--line);z-index:5}
+#bar h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.01em}
+#bar h1 span{color:var(--muted);font-weight:500}
+#bar .dot{width:10px;height:10px;border-radius:50%;background:var(--teal);box-shadow:0 0 10px var(--teal)}
+#bar .r{margin-left:auto;font:14px var(--mono);color:var(--muted)}
+#left,#right{position:absolute;top:44px;height:1036px;width:960px;overflow:hidden}
+#left{left:0;border-right:1px solid var(--line)} #right{left:960px}
+#left iframe{width:960px;height:1036px;border:0;display:block}
+#right iframe{border:0;display:block;transform-origin:0 0}
+</style>
+</head>
+<body>
+<div id="bar"><div class="dot"></div><h1>TwinPump on QNX 8.0 <span>— fail-operational infusion</span></h1>
+  <div class="r" id="r">left: bedside model · right: live digital twin</div></div>
+<div id="left"><iframe id="scene" title="3D bedside"></iframe></div>
+<div id="right"><iframe id="dash" title="Twin dashboard"></iframe></div>
+<script>
+// ?bridge=http://127.0.0.1:8090  (dashboard + telemetry source)   ?replay=file.jsonl (scene only)
+// ?dashw=1600 : CSS width the dashboard is laid out at before being scaled into 960 px.
+const Q = new URLSearchParams(location.search);
+const bridge = Q.get("bridge") || "http://127.0.0.1:8090";
+const dashW = +(Q.get("dashw") || 1600), H = 1036;
+const sp = new URLSearchParams();
+for (const k of ["replay","t","speed","orbit","lite"]) if (Q.get(k) !== null) sp.set(k, Q.get(k));
+if (!Q.get("replay")) sp.set("bridge", bridge);
+document.getElementById("scene").src = "scene.html?" + sp.toString();
+const s = 960 / dashW, d = document.getElementById("dash");
+d.style.width = dashW + "px"; d.style.height = (H / s) + "px"; d.style.transform = `scale(${s})`;
+d.src = Q.get("dash") || (bridge.replace(/\/$/, "") + "/");
+</script>
+</body>
+</html>

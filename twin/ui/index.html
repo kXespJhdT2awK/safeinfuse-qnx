@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwinPump — peer failover on QNX 8.0</title>
+<style>
+:root{
+  --bg:#0b0f14; --panel:#121923; --panel2:#18212d; --line:#243142;
+  --text:#e6edf3; --muted:#8b9bb0; --dim:#5b6b80;
+  --green:#2ecc71; --amber:#f5a524; --red:#ff4d4f; --blue:#4da3ff; --cyan:#3fd0c9; --violet:#b48cff;
+  --mono: "SF Mono","Menlo","Consolas","DejaVu Sans Mono",monospace;
+  --sans: -apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans)}
+body{display:grid;grid-template-rows:auto minmax(0,1fr) 330px;gap:10px;padding:12px 16px;height:100vh;min-height:900px;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:0;min-height:0}
+.ptitle{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 6px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mono{font-family:var(--mono)}
+header{display:flex;align-items:center;gap:14px}
+header h1{font-size:24px;margin:0;font-weight:700}
+header h1 span{color:var(--muted);font-weight:500}
+.pill{font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-family:var(--mono);white-space:nowrap}
+.pill.ok{color:var(--green);border-color:#1f5a38}
+.pill.bad{color:var(--red);border-color:#6b2224}
+.pill.warn{color:var(--amber);border-color:#6b4d16}
+.spacer{flex:1}
+
+#main{display:grid;grid-template-columns:470px minmax(0,1fr) 470px;gap:10px;min-height:0}
+
+/* pump cards */
+.pump{display:flex;flex-direction:column;gap:8px;border-width:2px}
+.pump .hd{display:flex;align-items:baseline;justify-content:space-between}
+.pump .nm{font-size:22px;font-weight:800;letter-spacing:.04em}
+.pump .nm small{font-size:14px;color:var(--muted);font-weight:500;margin-left:8px;font-family:var(--mono)}
+.role{font-size:64px;font-weight:900;letter-spacing:.06em;text-align:center;padding:10px 0;border-radius:8px;background:#2a313b;color:#cfd6df;line-height:1.05}
+.role small{display:block;font-size:15px;font-weight:600;letter-spacing:.04em;opacity:.9;margin-top:4px}
+.pump.ACTIVE{border-color:#1f7a47} .pump.ACTIVE .role{background:#0f3d25;color:#b8f5cf}
+.pump.STANDBY{border-color:#2e4a70} .pump.STANDBY .role{background:#16263b;color:#9cc8ff}
+.pump.FENCED{border-color:var(--red)} .pump.FENCED .role{background:#7a1113;color:#fff;animation:flash 1s steps(2,start) infinite}
+.pump.NOLINK .role{background:#22272e;color:#6b7785}
+.pump.stale .kvg,.pump.stale .hd .pill{opacity:.35}
+.pump.FROZEN .role{background:#2b2350;color:#d8c8ff}
+@keyframes flash{0%{background:#7a1113}50%{background:#b31a1e}}
+.kvg{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.kv .k{font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.kv .v{font-family:var(--mono);font-size:28px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .v small{font-size:14px;color:var(--muted);font-weight:500;margin-left:3px}
+.kv.big .v{font-size:40px}
+.kv.wide{grid-column:1/-1}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:middle;background:var(--dim)}
+.dot.ok{background:var(--green);box-shadow:0 0 10px var(--green)}
+.dot.bad{background:var(--red);box-shadow:0 0 10px var(--red)}
+.v.ok{color:var(--green)} .v.bad{color:var(--red)} .v.warn{color:var(--amber)}
+
+/* center */
+#center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:10px;min-height:0}
+#flowrow{display:flex;align-items:flex-end;gap:24px}
+#flowv{font-family:var(--mono);font-size:88px;font-weight:800;line-height:1;color:var(--cyan)}
+#flowv.lo{color:var(--red)} #flowv.hi{color:var(--amber)}
+#flowu{font-size:22px;color:var(--muted);margin-bottom:10px}
+#flowside{margin-left:auto;text-align:right;font-family:var(--mono);font-size:18px;color:var(--muted);line-height:1.5}
+#flowside b{color:var(--text);font-size:22px}
+#chartp{display:flex;flex-direction:column}
+#chart{flex:1;width:100%;min-height:0;display:block}
+.legend{font-size:13px;color:var(--muted);font-family:var(--mono);text-transform:none;letter-spacing:0}
+.legend i{display:inline-block;width:14px;height:4px;vertical-align:middle;margin:0 4px 0 10px}
+#leaserow{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
+#owner{font-size:40px;font-weight:900;font-family:var(--mono)}
+#owner small{font-size:16px;color:var(--muted);font-weight:500;margin-left:8px}
+.lbar{height:18px;background:var(--panel2);border-radius:6px;overflow:hidden;border:1px solid var(--line);margin-top:6px}
+.lbar>div{height:100%;width:0%;background:var(--green);transition:none}
+.lbar.low>div{background:var(--amber)} .lbar.zero>div{background:var(--red)}
+#leasetxt{font-family:var(--mono);font-size:15px;color:var(--muted);margin-top:4px}
+.cuts{display:flex;gap:10px;margin-top:4px}
+.cut{flex:1;text-align:center;font-family:var(--mono);font-weight:800;font-size:20px;padding:8px 4px;border-radius:6px;border:1px solid var(--line);background:var(--panel2)}
+.cut.on{background:#7a1113;border-color:var(--red);color:#fff}
+.cut.ok{color:var(--green)}
+#modev{font-family:var(--mono);font-weight:800;font-size:18px}
+#modev.off{color:var(--red)} #modev.on{color:var(--green)}
+#epi .eg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 12px}
+#epi .kv .v{font-size:30px}
+#epi .kv .v small{font-size:13px;color:var(--muted);font-weight:500;margin-left:6px}
+#epi .kv.bad .v{color:var(--red)} #epi .kv.good .v{color:var(--green)}
+#epilabel{font-family:var(--mono);color:var(--text);text-transform:none;letter-spacing:0;font-size:14px}
+
+/* bottom */
+#bottom{display:grid;grid-template-columns:minmax(0,1fr) 820px;gap:10px;min-height:0}
+#logp{display:flex;flex-direction:column}
+#log{flex:1;overflow:hidden;font-family:var(--mono);font-size:14px;line-height:1.3}
+.ev{padding:4px 8px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:96px 34px 1fr;gap:8px}
+.ev .t{color:var(--dim)}
+.ev .s{font-weight:800}
+.ev .s.A{color:var(--blue)} .ev .s.B{color:var(--violet)} .ev .s.C{color:var(--cyan)} .ev .s.UI{color:var(--muted)}
+.ev.warn .msg{color:var(--amber)}
+.ev.alarm{background:rgba(255,77,79,.12);border-left:4px solid var(--red)}
+.ev.alarm .msg{color:#ff8a8c;font-weight:700}
+.ev.good .msg{color:#8ff0b6;font-weight:700}
+.ev.local .msg{color:var(--dim)}
+#controls{display:flex;flex-direction:column;gap:8px}
+.cg{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+label.f{display:flex;flex-direction:column;font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;gap:4px}
+select,input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;font-size:18px;padding:6px 8px;font-family:var(--mono);width:110px}
+select{width:230px}
+button{background:#223044;color:var(--text);border:1px solid #33465f;border-radius:6px;font-size:14px;font-weight:700;padding:7px 10px;cursor:pointer;font-family:var(--sans)}
+button:hover{filter:brightness(1.2)} button:active{transform:translateY(1px)}
+button.go{background:#17663b;border-color:#24924f;font-size:17px}
+button.stop{background:#5a2a12;border-color:#8a4a22}
+button.flt{background:#3a1820;border-color:#6b2a36}
+button.vm{background:#2b2350;border-color:#4b3d8a}
+button.ok{background:#1b2c44;border-color:#2e4a70}
+.sub{font-size:12px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;width:100%;margin-top:2px}
+#cmdmsg{font-family:var(--mono);font-size:13px;color:var(--muted);min-height:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>TwinPump <span>— two QNX 8.0 pumps, one IV line, lease-fenced failover</span></h1>
+  <span class="spacer"></span>
+  <span id="orderpill" class="pill">order: --</span>
+  <span id="modepill" class="pill">mode: --</span>
+  <span id="partpill" class="pill">partition: none</span>
+  <span id="lk-A" class="pill bad">A: --</span>
+  <span id="lk-B" class="pill bad">B: --</span>
+  <span id="lk-C" class="pill bad">C: --</span>
+</header>
+
+<div id="main">
+  <!-- Pump A -->
+  <div class="panel pump NOLINK" id="pA">
+    <div class="hd"><span class="nm">PUMP A<small id="A-vm">qnxvm</small></span><span class="pill" id="A-state">--</span></div>
+    <div class="role" id="A-role">NO LINK<small id="A-rolesub">&nbsp;</small></div>
+    <div class="kvg">
+      <div class="kv wide"><div class="k">Drug / rate set</div><div class="v" id="A-drug">--</div></div>
+      <div class="kv big"><div class="k">Motor cmd</div><div class="v" id="A-cmd">--<small>ml/h</small></div></div>
+      <div class="kv big"><div class="k">Pump flow</div><div class="v" id="A-flow">--<small>ml/h</small></div></div>
+      <div class="kv"><div class="k">Controller</div><div class="v" id="A-ctrl"><span class="dot"></span>--</div></div>
+      <div class="kv"><div class="k">Cycles (prog)</div><div class="v" id="A-cyc">--</div></div>
+      <div class="kv"><div class="k">Epoch</div><div class="v" id="A-epoch">--</div></div>
+      <div class="kv"><div class="k">Arbiter reply age</div><div class="v" id="A-reply">--<small>ms</small></div></div>
+      <div class="kv"><div class="k">Lease (pump view)</div><div class="v" id="A-lease">--<small>ms</small></div></div>
+      <div class="kv"><div class="k">HB age at C</div><div class="v" id="A-hb">--<small>ms</small></div></div>
+    </div>
+  </div>
+
+  <!-- center -->
+  <div id="center">
+    <div class="panel">
+      <div class="ptitle"><span>IV line (arbiter C — physical line + drive interlock)</span><span id="cstat" class="legend"></span></div>
+      <div id="flowrow">
+        <div id="flowv">--</div><div id="flowu">ml/h on the line</div>
+        <div id="flowside">order <b id="ordr">--</b> ml/h<br>delivered <b id="flowpct">--</b> %</div>
+      </div>
+    </div>
+    <div class="panel" id="chartp">
+      <div class="ptitle"><span>Line flow, last 30 s</span>
+        <span class="legend"><i style="background:#3fd0c9"></i>line <i style="background:#4da3ff"></i>A cmd <i style="background:#b48cff"></i>B cmd <i style="background:rgba(46,204,113,.35);height:10px"></i>order 90–110 %</span></div>
+      <canvas id="chart"></canvas>
+    </div>
+    <div id="leaserow">
+      <div class="panel">
+        <div class="ptitle"><span>Delivery lease</span><span class="legend" id="lmslbl">LEASE_MS = --</span></div>
+        <div id="owner">--<small id="epochv">epoch --</small></div>
+        <div class="lbar" id="lbar"><div></div></div>
+        <div id="leasetxt">--</div>
+      </div>
+      <div class="panel">
+        <div class="ptitle"><span>Drive interlock</span><span id="modev">--</span></div>
+        <div class="cuts"><div class="cut" id="cutA">A: --</div><div class="cut" id="cutB">B: --</div></div>
+        <div id="leasetxt2" class="legend" style="margin-top:6px">stale HB rejected: <b id="stalecnt">--</b></div>
+      </div>
+    </div>
+    <div class="panel" id="epi">
+      <div class="ptitle"><span>Last fault episode (ms from fault)</span><span id="epilabel">--</span></div>
+      <div class="eg">
+        <div class="kv"><div class="k">Detect</div><div class="v" id="e-detect">--</div></div>
+        <div class="kv"><div class="k">Cut</div><div class="v" id="e-cut">--</div></div>
+        <div class="kv"><div class="k">Grant</div><div class="v" id="e-grant">--</div></div>
+        <div class="kv"><div class="k">Flow restored</div><div class="v" id="e-rest">--</div></div>
+        <div class="kv"><div class="k">No-delivery</div><div class="v" id="e-nod">--</div></div>
+        <div class="kv"><div class="k">Dual-delivery</div><div class="v" id="e-dual">--</div></div>
+        <div class="kv"><div class="k">Over-delivery</div><div class="v" id="e-over">--</div></div>
+        <div class="kv"><div class="k">Stale rejected</div><div class="v" id="e-stale">--</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pump B -->
+  <div class="panel pump NOLINK" id="pB">
+    <div class="hd"><span class="nm">PUMP B<small id="B-vm">qnxvm2</small></span><span class="pill" id="B-state">--</span></div>
+    <div class="role" id="B-role">NO LINK<small id="B-rolesub">&nbsp;</small></div>
+    <div class="kvg">
+      <div class="kv wide"><div class="k">Drug / rate set</div><div class="v" id="B-drug">--</div></div>
+      <div class="kv big"><div class="k">Motor cmd</div><div class="v" id="B-cmd">--<small>ml/h</small></div></div>
+      <div class="kv big"><div class="k">Pump flow</div><div class="v" id="B-flow">--<small>ml/h</small></div></div>
+      <div class="kv"><div class="k">Controller</div><div class="v" id="B-ctrl"><span class="dot"></span>--</div></div>
+      <div class="kv"><div class="k">Cycles (prog)</div><div class="v" id="B-cyc">--</div></div>
+      <div class="kv"><div class="k">Epoch</div><div class="v" id="B-epoch">--</div></div>
+      <div class="kv"><div class="k">Arbiter reply age</div><div class="v" id="B-reply">--<small>ms</small></div></div>
+      <div class="kv"><div class="k">Lease (pump view)</div><div class="v" id="B-lease">--<small>ms</small></div></div>
+      <div class="kv"><div class="k">HB age at C</div><div class="v" id="B-hb">--<small>ms</small></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="bottom">
+  <div class="panel" id="logp">
+    <div class="ptitle"><span>Event log — A / B / C merged</span><span class="legend" id="logcount"></span></div>
+    <div id="log"></div>
+  </div>
+  <div class="panel" id="controls">
+    <div class="ptitle"><span>Controls</span><span id="cmdmsg"></span></div>
+    <div class="cg">
+      <label class="f">Drug<select id="idrug">
+        <option value="norepinephrine">norepinephrine</option>
+        <option value="propofol">propofol</option>
+        <option value="heparin">heparin</option>
+        <option value="insulin">insulin</option>
+        <option value="saline">saline</option>
+      </select></label>
+      <label class="f">Rate ml/h<input id="irate" type="number" step="0.1" min="0" value="8"></label>
+      <label class="f">VTBI ml<input id="ivtbi" type="number" step="1" min="1" value="50"></label>
+      <button class="go" onclick="startOrder()">Start order (ACTIVE pump)</button>
+      <button class="stop" onclick="stopActive()">Stop</button>
+    </div>
+    <div class="sub">Faults on pump A</div>
+    <div class="cg">
+      <button class="flt" onclick="cmd('A','fault kill_ctrl')">Kill A controller</button>
+      <button class="flt" onclick="cmd('A','fault hang_ctrl')">Hang A controller</button>
+      <button class="flt" onclick="cmd('C','fault partition A')">Partition A</button>
+      <button class="ok" onclick="cmd('C','fault heal')">Heal</button>
+      <button class="vm" onclick="vm('freeze','A')">Freeze VM A</button>
+      <button class="vm" onclick="vm('resume','A')">Resume VM A</button>
+      <button class="flt" onclick="if(confirm('Power off VM A (QEMU quit)? Restart takes ~40 s.')) vm('quit','A')">Power off A</button>
+    </div>
+    <div class="sub">Arbiter mode / episodes</div>
+    <div class="cg">
+      <button class="ok" onclick="cmd('C','mode interlock')">Mode: interlock</button>
+      <button class="flt" onclick="cmd('C','mode nointerlock')">Mode: NO interlock (baseline)</button>
+      <button class="ok" onclick="cmd('C','episode start ui')">Episode start</button>
+      <button class="ok" onclick="cmd('C','episode end')">Episode end</button>
+      <button class="vm" onclick="vm('freeze','B')">Freeze B</button>
+      <button class="vm" onclick="vm('resume','B')">Resume B</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fx = (v,n=1) => (typeof v==="number" && isFinite(v)) ? v.toFixed(n) : "--";
+const num = v => (typeof v==="number" && isFinite(v)) ? v : (typeof v==="string" && v!=="" && isFinite(+v) ? +v : null);
+// tolerant accessor: first defined key
+const pick = (o, ...ks) => { if (!o) return undefined; for (const k of ks){ if (o[k]!==undefined && o[k]!==null) return o[k]; } return undefined; };
+
+const S = {
+  link:{A:false,B:false,C:false},
+  pump:{A:null,B:null}, pumpT:{A:0,B:0},
+  arb:null, arbT:0,
+  frozen:{A:false,B:false},
+  hist:[],                // {t, line, a, b, rate}
+  episode:null,
+  prevOwner:undefined, prevEpoch:undefined, prevCut:{A:undefined,B:undefined}, prevRole:{A:undefined,B:undefined},
+  logN:0,
+};
+
+/* ---------------- event log ---------------- */
+function logEv(src, text, cls){
+  const d = document.createElement("div");
+  d.className = "ev " + (cls||"");
+  const t = new Date(); const ts = t.toTimeString().slice(0,8)+"."+String(t.getMilliseconds()).padStart(3,"0");
+  d.innerHTML = `<span class="t">${ts}</span><span class="s ${src}">${src}</span><span class="msg"></span>`;
+  d.querySelector(".msg").textContent = text;
+  const log = $("log"); log.insertBefore(d, log.firstChild);
+  while (log.children.length > 60) log.removeChild(log.lastChild);
+  $("logcount").textContent = (++S.logN) + " events";
+}
+
+/* ---------------- arbiter normalisation ---------------- */
+function arbPump(m, p){
+  const ps = pick(m, "pumps", "pump") || {};
+  const o = ps[p] || ps[p.toLowerCase()] || {};
+  const cut = pick(m, "cut", "cuts") || {};
+  return {
+    role: pick(o, "role"),
+    cmd: num(pick(o, "cmd", "cmd_ml_h")),
+    hb: num(pick(o, "last_hb_age_ms", "hb_age_ms", "age_ms")),
+    epoch: num(pick(o, "epoch")),
+    cut: !!(+pick(cut, p, p.toLowerCase()) || +pick(m, "cut_"+p, "cut"+p) || +pick(o, "cut")),
+    part: !!(+pick(pick(m,"partition","partitioned")||{}, p) || +pick(o, "partitioned")),
+  };
+}
+function arbEpisode(m){
+  const e = (m.type==="episode") ? m : pick(m, "episode", "last_episode");
+  if (!e || typeof e !== "object") return null;
+  const g = (...ks) => num(pick(e, ...ks));
+  return {
+    label: pick(e, "label", "name") || "",
+    active: !!pick(e, "active", "running"),
+    detect: g("detect_ms","t_detect_ms","t_detect"),
+    cut: g("cut_ms","t_cut_ms","t_cut"),
+    grant: g("grant_ms","t_grant_ms","t_grant"),
+    rest: g("restored_ms","flow_restored_ms","t_flow_restored_ms","t_flow_restored"),
+    nod: g("no_delivery_ms"),
+    dual: g("dual_active_ms","dual_delivery_ms"),
+    over: g("overdelivery_ms","over_delivery_ms"),
+    stale: g("stale_rejected"),
+  };
+}
+
+/* ---------------- handlers ---------------- */
+function onBridge(m){
+  const s = m.src; if (!s) return;
+  const was = S.link[s]; S.link[s] = !!m.connected;
+  const el = $("lk-"+s);
+  el.className = "pill " + (m.connected ? "ok" : "bad");
+  el.textContent = `${s}: ${m.connected ? "link up" : "down"}`;
+  el.title = `${m.target} ${m.error||""}`;
+  if (was !== S.link[s]) logEv(s, m.connected ? `link up (${m.target})` : `link down: ${m.error||""}`, m.connected?"local":"warn");
+}
+
+function onPumpTelem(p, m){
+  S.pump[p] = m; S.pumpT[p] = performance.now();
+  const role = m.twin_role;
+  if (role !== undefined && role !== S.prevRole[p]){
+    if (S.prevRole[p] !== undefined) logEv(p, `role ${S.prevRole[p]} → ${role} (epoch ${m.twin_epoch})`, role==="FENCED"?"alarm":(role==="ACTIVE"?"good":""));
+    S.prevRole[p] = role;
+  }
+}
+
+function onArb(m){
+  S.arb = m; S.arbT = performance.now();
+  const owner = pick(m, "owner"), epoch = num(pick(m, "epoch"));
+  if (owner !== S.prevOwner){
+    S.prevOwner = owner;
+  }
+  for (const p of ["A","B"]){
+    const c = arbPump(m,p).cut;
+    if (c !== S.prevCut[p]){
+      S.prevCut[p] = c;
+    }
+  }
+  const ep = arbEpisode(m); if (ep) S.episode = ep;
+  const rate = num(pick(pick(m,"order")||{}, "rate","rate_ml_h")) ?? orderRateFromStr(pick(m,"order"));
+  S.hist.push({t: performance.now(), line: num(pick(m,"line_flow","line_flow_ml_h","flow")), a: arbPump(m,"A").cmd, b: arbPump(m,"B").cmd, rate});
+}
+function orderRateFromStr(o){ if (typeof o!=="string") return null; const p=o.split(":"); return p.length>1? num(p[1]) : null; }
+
+function onEvent(src, m){
+  if (m.type==="episode"){
+    const e = arbEpisode(m); if (e){ S.episode = e;
+      logEv("C", `episode '${e.label}' ended: detect ${fx(e.detect,0)} / cut ${fx(e.cut,0)} / grant ${fx(e.grant,0)} / restored ${fx(e.rest,0)} ms, no-delivery ${fx(e.nod,0)} ms, dual ${fx(e.dual,0)} ms`, (e.dual>0)?"alarm":"good"); }
+    return;
+  }
+  if (src==="C" && m.event){
+    const ev = m.event;
+    if (ev==="client_connected" || ev==="client_disconnected") return;
+    const cls = ({cut:"alarm",lease_expired:"alarm",stale_rejected:"alarm",partition:"warn",grant:"good",flow_restored:"good",heal:"good"})[ev] || "";
+    const t = (ev==="cut") ? `INTERLOCK CUT pump ${m.pump} drive (epoch ${m.epoch})`
+            : (ev==="grant") ? `LEASE GRANTED to pump ${m.pump} (epoch ${m.epoch}, prev ${m.prev}, via ${m.via})`
+            : (ev==="lease_expired") ? `lease of pump ${m.owner} EXPIRED (epoch ${m.epoch})`
+            : (ev==="stale_rejected") ? `STALE HB rejected from pump ${m.pump} (epoch ${m.hb_epoch} < ${m.epoch}, cmd ${m.cmd}) → FENCED`
+            : (m.text || ev);
+    return logEv("C", t, cls);
+  }
+  const lvl = m.level || "info";
+  const text = (m.source ? m.source+": " : "") + (m.text ?? m.msg ?? JSON.stringify(m));
+  logEv(src, text, lvl==="alarm"?"alarm":(lvl==="warn"?"warn":""));
+}
+
+/* ---------------- render (10 Hz) ---------------- */
+function activePump(){
+  const o = S.arb && pick(S.arb,"owner");
+  if (o==="A"||o==="B") return o;
+  for (const p of ["A","B"]) if (S.pump[p] && S.pump[p].twin_role==="ACTIVE") return p;
+  return "A";
+}
+
+function renderPump(p){
+  const m = S.pump[p], card = $("p"+p), now = performance.now();
+  const fresh = m && S.link[p] && (now - S.pumpT[p] < 1500);
+  const ap = S.arb ? arbPump(S.arb, p) : null;
+  let role = fresh ? (m.twin_role || "--") : (ap && ap.hb !== null && ap.hb > 300 ? "SILENT" : "NO LINK");
+  if (S.frozen[p]) role = "FROZEN";
+  card.className = "panel pump " + (role==="NO LINK"||role==="SILENT" ? "NOLINK" : role) + (fresh ? "" : " stale");
+  let sub = [];
+  if (S.frozen[p]) sub.push("VM stopped (QEMU monitor)");
+  if (ap){ if (ap.cut) sub.push("drive CUT by interlock"); if (ap.part) sub.push("partitioned from C"); if (pick(S.arb,"owner")===p) sub.push("holds lease"); }
+  $(p+"-role").innerHTML = `${role}<small>${sub.join(" · ") || "&nbsp;"}</small>`;
+  if (!m) return;
+  const alm = m.alarm && String(m.alarm).toLowerCase()!=="none";
+  $(p+"-state").textContent = `${m.state||"--"}${alm ? " · "+m.alarm : ""}`;
+  $(p+"-state").className = "pill " + (alm ? (m.state==="GUARDIAN_HOLD"?"warn":"bad") : (m.state==="RUNNING"?"ok":""));
+  $(p+"-drug").innerHTML = `${m.drug||"--"} <small>${fx(m.rate_set_ml_h,1)} ml/h · vtbi ${fx(m.vtbi_ml,0)} ml</small>`;
+  const cmdv = ap && ap.cmd!==null ? ap.cmd : num(m.motor_cmd_ml_h);
+  $(p+"-cmd").innerHTML = `${fx(cmdv,2)}<small>ml/h</small>`;
+  $(p+"-flow").innerHTML = `${fx(m.flow_ml_h,2)}<small>ml/h</small>`;
+  const alive = m.ctrl_alive === true;
+  $(p+"-ctrl").innerHTML = `<span class="dot ${alive?"ok":"bad"}"></span>${alive?"pid "+m.ctrl_pid:"DEAD"}`;
+  $(p+"-cyc").textContent = m.cycles ?? "--";
+  $(p+"-epoch").textContent = m.twin_epoch ?? "--";
+  const ra = num(m.twin_reply_age_ms);
+  $(p+"-reply").innerHTML = `${fx(ra,0)}<small>ms</small>`; $(p+"-reply").className = "v " + (ra===null?"":(ra>100?"bad":(ra>20?"warn":"ok")));
+  $(p+"-lease").innerHTML = `${fx(num(m.twin_lease_left_ms),0)}<small>ms</small>`;
+  const hb = ap ? ap.hb : null;
+  $(p+"-hb").innerHTML = `${fx(hb,0)}<small>ms</small>`; $(p+"-hb").className = "v " + (hb===null?"":(hb>50?"bad":(hb>10?"warn":"ok")));
+}
+
+function renderCenter(){
+  const m = S.arb, now = performance.now();
+  const fresh = m && S.link.C && now - S.arbT < 1500;
+  $("cstat").textContent = fresh ? "arbiter live" : "arbiter: no data";
+  if (!m) return;
+  const order = pick(m,"order");
+  let drug="--", rate=null, vtbi=null;
+  if (typeof order==="string"){ const p=order.split(":"); drug=p[0]; rate=num(p[1]); vtbi=num(p[2]); }
+  else if (order){ drug=pick(order,"drug")||"--"; rate=num(pick(order,"rate","rate_ml_h")); vtbi=num(pick(order,"vtbi","vtbi_ml")); }
+  $("orderpill").textContent = `order: ${drug} ${fx(rate,1)} ml/h vtbi ${fx(vtbi,0)}`;
+  const flow = num(pick(m,"line_flow","line_flow_ml_h","flow"));
+  $("flowv").textContent = fx(flow,2);
+  $("ordr").textContent = fx(rate,1);
+  const pct = (rate && flow!==null) ? flow/rate*100 : null;
+  $("flowpct").textContent = fx(pct,0);
+  $("flowv").className = (pct===null)?"":(pct<50?"lo":(pct>150?"hi":""));
+  const mode = String(pick(m,"mode")||"--");
+  const noil = /no/.test(mode);
+  $("modev").textContent = noil ? "NO INTERLOCK (baseline)" : mode.toUpperCase();
+  $("modev").className = noil ? "off" : "on";
+  $("modepill").textContent = "mode: " + mode; $("modepill").className = "pill " + (noil?"bad":"ok");
+  const owner = pick(m,"owner") || "none";
+  $("owner").innerHTML = `${owner==="none"?"NO OWNER":"PUMP "+owner}<small>epoch ${pick(m,"epoch") ?? "--"}</small>`;
+  const ll = num(pick(m,"lease_left_ms","lease_left")), lms = num(pick(m,"lease_ms")) || num(pick(pick(m,"episode")||{},"lease_ms")) || 50;
+  $("lmslbl").textContent = `LEASE_MS = ${lms}`;
+  const fr = ll===null ? 0 : Math.max(0, Math.min(1, ll/lms));
+  $("lbar").firstElementChild.style.width = (fr*100).toFixed(1)+"%";
+  $("lbar").className = "lbar " + (fr<=0 ? "zero" : (fr<0.4?"low":""));
+  const exp = +pick(m,"owner_expired");
+  $("leasetxt").textContent = `${fx(ll,1)} / ${lms} ms left${exp ? " · OWNER EXPIRED" : ""}`;
+  const parts = [];
+  for (const p of ["A","B"]){
+    const ap = arbPump(m,p);
+    const el = $("cut"+p);
+    el.textContent = `${p}: ${ap.cut ? "CUT" : "armed"}`;
+    el.className = "cut " + (ap.cut ? "on" : "ok");
+    if (ap.part) parts.push(p);
+  }
+  $("partpill").textContent = "partition: " + (parts.length ? parts.join(",") : "none");
+  $("partpill").className = "pill " + (parts.length ? "bad" : "");
+  const e = S.episode;
+  $("stalecnt").textContent = e ? fx(e.stale,0) : (pick(m,"stale_rejected") ?? "--");
+}
+
+function renderEpisode(){
+  const e = S.episode; if (!e) return;
+  $("epilabel").textContent = `${e.label||"(unnamed)"}${e.active?" · RUNNING":""}`;
+  const set = (id, v, badIf, rel) => { const el=$(id);
+    const d = (rel && v!==null && e.detect!==null) ? v - e.detect : null;
+    el.innerHTML = v===null ? "--" : fx(v,0) + (d!==null ? `<small>+${fx(d,0)} after expiry</small>` : "");
+    el.parentElement.className = "kv " + (v===null ? "" : (badIf(d===null ? v : d)?"bad":"good")); };
+  set("e-detect", e.detect, v=>false);
+  set("e-cut", e.cut, v=>v>20, true);
+  set("e-grant", e.grant, v=>v>100, true);
+  set("e-rest", e.rest, v=>v>500, true);
+  set("e-nod", e.nod, v=>v>500);
+  set("e-dual", e.dual, v=>v>0);
+  set("e-over", e.over, v=>v>0);
+  set("e-stale", e.stale, v=>false);
+}
+
+/* ---------------- chart ---------------- */
+function drawChart(){
+  const c = $("chart"), dpr = window.devicePixelRatio||1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W*dpr || c.height !== H*dpr){ c.width = W*dpr; c.height = H*dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const now = performance.now(), span = 30000;
+  while (S.hist.length && now - S.hist[0].t > span) S.hist.shift();
+  const L=46, R=10, T=8, B=22, pw=W-L-R, ph=H-T-B;
+  let rate = null; for (let i=S.hist.length-1;i>=0;i--) if (S.hist[i].rate){ rate=S.hist[i].rate; break; }
+  let ymax = Math.max(2, (rate||0)*2.2);
+  for (const h of S.hist){ if (h.line>ymax) ymax=h.line*1.1; }
+  const X = t => L + pw*(1-(now-t)/span), Y = v => T + ph*(1 - v/ymax);
+  g.font = "12px Menlo,monospace"; g.fillStyle="#5b6b80"; g.strokeStyle="#243142"; g.lineWidth=1;
+  for (let i=0;i<=4;i++){ const v=ymax*i/4, y=Y(v); g.beginPath(); g.moveTo(L,y); g.lineTo(W-R,y); g.stroke(); g.fillText(v.toFixed(1), 4, y+4); }
+  for (let s=0;s<=30;s+=5){ const x=L+pw*(1-s/30); g.fillText(s?`-${s}s`:"now", x-12, H-6); }
+  // order band (time-varying)
+  g.fillStyle="rgba(46,204,113,.18)";
+  for (let i=1;i<S.hist.length;i++){ const h=S.hist[i], p=S.hist[i-1]; if (!h.rate) continue;
+    const x0=X(p.t), x1=X(h.t); g.fillRect(x0, Y(h.rate*1.1), x1-x0+0.5, Y(h.rate*0.9)-Y(h.rate*1.1)); }
+  if (rate){ g.setLineDash([6,5]); g.strokeStyle="#2ecc71"; g.beginPath(); g.moveTo(L,Y(rate)); g.lineTo(W-R,Y(rate)); g.stroke();
+    g.strokeStyle="rgba(255,77,79,.6)"; g.beginPath(); g.moveTo(L,Y(rate*0.5)); g.lineTo(W-R,Y(rate*0.5)); g.stroke();
+    g.strokeStyle="rgba(245,165,36,.6)"; g.beginPath(); g.moveTo(L,Y(rate*1.5)); g.lineTo(W-R,Y(rate*1.5)); g.stroke(); g.setLineDash([]); }
+  const line = (key, col, w) => { g.strokeStyle=col; g.lineWidth=w; g.beginPath(); let st=false;
+    for (const h of S.hist){ const v=h[key]; if (v===null||v===undefined){ st=false; continue; } const x=X(h.t), y=Y(v); if(!st){g.moveTo(x,y);st=true;} else g.lineTo(x,y); } g.stroke(); };
+  line("a","rgba(77,163,255,.75)",1.5); line("b","rgba(180,140,255,.75)",1.5); line("line","#3fd0c9",3);
+}
+
+/* ---------------- commands ---------------- */
+async function post(url, body){
+  $("cmdmsg").textContent = `→ ${url} ${body||""}`;
+  try {
+    const r = await fetch(url, {method:"POST", body: body||""});
+    const j = await r.json().catch(()=>({}));
+    $("cmdmsg").textContent = `${r.ok?"ok":"FAILED"}: ${url} ${body||""} ${j.msg||j.out||""}`;
+    return r.ok;
+  } catch(e){ $("cmdmsg").textContent = "error: "+e; return false; }
+}
+function cmd(dst, line){ logEv("UI", `→ ${dst}: ${line}`, "local"); return post("/cmd/"+dst, line); }
+function startOrder(){
+  const p = activePump();
+  cmd(p, `start ${$("idrug").value} ${$("irate").value} ${$("ivtbi").value}`);
+}
+function stopActive(){ cmd(activePump(), "stop"); }
+async function vm(action, p){
+  logEv("UI", `${action} VM ${p} …`, "warn");
+  if (action==="freeze") S.frozen[p] = true;
+  const ok = await post(`/vm/${action}/${p}`);
+  if (action==="resume" && ok) S.frozen[p] = false;
+  if (action==="freeze" && !ok) S.frozen[p] = false;
+  logEv("UI", `${action} VM ${p}: ${ok?"done":"FAILED"}`, ok?"":"alarm");
+}
+
+/* ---------------- SSE ---------------- */
+function connect(){
+  const es = new EventSource("/events");
+  es.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    const src = m.src;
+    if (m.type==="bridge") return onBridge(m);
+    if (m.type==="uicmd") return;
+    if (m.type==="vm"){
+      if (m.ok && m.action==="freeze") S.frozen[src] = true;
+      if (m.ok && (m.action==="resume" || m.action==="quit")) S.frozen[src] = false;
+      logEv(src, `VM ${m.action} ${m.ok?"done":"FAILED"} (${m.ms} ms)`, m.ok?"warn":"alarm");
+      return;
+    }
+    if (src==="A"||src==="B"){
+      if (m.type==="telemetry") return onPumpTelem(src, m);
+      return onEvent(src, m);
+    }
+    if (src==="C"){
+      if (m.type==="event" || m.type==="episode" || m.type==="log") return onEvent("C", m);
+      if (m.type==="ack" || m.type==="reply") return logEv("C", `ack '${m.cmd}' ${m.ok===false?"REFUSED":"ok"}`, m.ok===false?"warn":"local");
+      return onArb(m);
+    }
+  };
+  es.onerror = () => { for (const p of ["A","B","C"]) { $("lk-"+p).className="pill bad"; $("lk-"+p).textContent=p+": bridge?"; } };
+}
+connect();
+setInterval(() => { renderPump("A"); renderPump("B"); renderCenter(); renderEpisode(); }, 100);
+(function loop(){ drawChart(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>

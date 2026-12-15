@@ -1,0 +1,2 @@
+mode,run_at,env,session_s,ctrl_faults_injected,controller_lost_alarms,unsolicited_controller_lost,unsolicited_texts,sys_stalls,sys_stalls_per_min,sys_stall_max_us
+isolated,2026-12-15T22:38:16+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM nested in a 2-vCPU Azure VM, final build 667d9a7",645.2,70,70,0,,0,0.0,8903

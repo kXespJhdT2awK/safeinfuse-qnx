@@ -1,0 +1,14 @@
+# local/snippets/data_files.custom
+# Placeholder for local list of files to add to data partition
+# SafeInfuse binaries
+[uid=0 gid=0 dperms=755 perms=755 type=dir] home/root/safeinfuse
+[uid=0 gid=0 perms=755] home/root/safeinfuse/pumphw = ../safeinfuse/build/x86_64/pumphw
+[uid=0 gid=0 perms=755] home/root/safeinfuse/infusiond = ../safeinfuse/build/x86_64/infusiond
+[uid=0 gid=0 perms=755] home/root/safeinfuse/guardian = ../safeinfuse/build/x86_64/guardian
+[uid=0 gid=0 perms=755] home/root/safeinfuse/telemd = ../safeinfuse/build/x86_64/telemd
+[uid=0 gid=0 perms=755] home/root/safeinfuse/loadgen = ../safeinfuse/build/x86_64/loadgen
+[uid=0 gid=0 perms=755] home/root/safeinfuse/start.sh = ../safeinfuse/qnx/start.sh
+[uid=0 gid=0 perms=755] home/root/safeinfuse/clockinfo = ../safeinfuse/build/x86_64/clockinfo
+[uid=0 gid=0 perms=755] home/root/safeinfuse/timertest = ../safeinfuse/build/x86_64/timertest
+[uid=0 gid=0 perms=755] home/root/safeinfuse/pumpstat = ../safeinfuse/build/x86_64/pumpstat
+[uid=0 gid=0 perms=755] home/root/safeinfuse/twinlink = ../safeinfuse/build/x86_64/twinlink

@@ -1,0 +1,2 @@
+trial,mode,run,run_at,env,duration_s,detected,latency_us,host_rtt_ms,alarm,state,interrupted_before_ms,interrupted_delta_ms,flow_after_ml_h,flow_min_ml_h,flow_mean_ml_h,restarted,handback,pass,note,prefault_alarms,sys_stalls_during_run
+hang_norepi,isolated,1,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",8.65,0,,,NONE,RUNNING,1243.0,0.0,8.08,,,0,,0,no detection within 5 s,0,0

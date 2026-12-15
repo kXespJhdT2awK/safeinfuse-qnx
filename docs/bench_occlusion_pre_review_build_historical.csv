@@ -1,0 +1,21 @@
+trial,mode,run,run_at,env,duration_s,detected,latency_us,host_rtt_ms,alarm,state,peak_pressure_mmHg,acked,pass,note,recovery_s,prefault_alarms,sys_stalls_during_run
+occlusion,isolated,1,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.4,1,1220.5,975.1,OCCLUSION,SAFE_STOP,496.4,1,1,,0.11,0,0
+occlusion,isolated,2,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.37,1,907.5,999.6,OCCLUSION,SAFE_STOP,490.8,1,1,,0.09,0,0
+occlusion,isolated,3,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.54,1,33.1,1047.7,OCCLUSION,SAFE_STOP,491.9,1,1,,0.08,0,4
+occlusion,isolated,4,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.28,1,855.9,958.0,OCCLUSION,SAFE_STOP,491.7,1,1,,0.13,0,0
+occlusion,isolated,5,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.47,1,114.9,1022.9,OCCLUSION,SAFE_STOP,491.5,1,1,,0.12,0,0
+occlusion,isolated,6,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.31,1,39.3,968.0,OCCLUSION,SAFE_STOP,485.9,1,1,,0.09,0,0
+occlusion,isolated,7,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.34,1,1040.1,945.4,OCCLUSION,SAFE_STOP,490.3,1,1,,0.16,0,0
+occlusion,isolated,8,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.24,1,57.1,951.6,OCCLUSION,SAFE_STOP,493.7,1,1,,0.11,0,3
+occlusion,isolated,9,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.47,1,208.0,1047.0,OCCLUSION,SAFE_STOP,484.5,1,1,,0.08,0,0
+occlusion,isolated,10,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.43,1,1019.8,986.0,OCCLUSION,SAFE_STOP,494.2,1,1,,0.11,0,0
+occlusion,isolated,11,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.24,1,147.0,986.6,OCCLUSION,SAFE_STOP,493.9,1,1,,0.08,0,0
+occlusion,isolated,12,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.23,1,18.9,942.2,OCCLUSION,SAFE_STOP,486.0,1,1,,0.09,0,4
+occlusion,isolated,13,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.38,1,44.9,949.6,OCCLUSION,SAFE_STOP,491.3,1,1,,0.15,0,0
+occlusion,isolated,14,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.22,1,57.7,961.4,OCCLUSION,SAFE_STOP,490.3,1,1,,0.08,0,0
+occlusion,isolated,15,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.53,1,57.1,978.4,OCCLUSION,SAFE_STOP,491.5,1,1,,0.22,0,0
+occlusion,isolated,16,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.59,1,135.5,944.0,OCCLUSION,SAFE_STOP,481.7,1,1,,0.17,0,0
+occlusion,isolated,17,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.85,1,64.3,1208.1,OCCLUSION,SAFE_STOP,482.0,1,1,,0.26,0,5
+occlusion,isolated,18,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.61,1,884.1,955.9,OCCLUSION,SAFE_STOP,498.0,1,1,,0.14,0,0
+occlusion,isolated,19,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.32,1,58.2,962.8,OCCLUSION,SAFE_STOP,493.1,1,1,,0.08,0,0
+occlusion,isolated,20,2026-12-15T22:00:22+09:00,"QNX SDP 8.0, x86_64 guest (2 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.23,1,234.4,959.2,OCCLUSION,SAFE_STOP,483.3,1,1,,0.09,0,0

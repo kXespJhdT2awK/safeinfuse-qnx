@@ -1,0 +1,4 @@
+trial,fault,mode,victim,peer,owner_after,takeover,expect_takeover,inject_ok,inject_cmd_ms,bench_owner_change_ms,bench_restored_ms,flow_min,flow_max,victim_role_after,victim_state_after,detect_ms,cut_ms,grant_ms,restored_ms,grant_to,no_delivery_ms,overdelivery_ms,dual_active_ms,stale_rejected,stale_hb,cut_after_detect_ms,grant_after_detect_ms,restored_after_detect_ms,pass
+1,freeze_noil,nointerlock,B,A,A,True,True,True,863.6,1152.3,1152.3,7.997,16.361,STANDBY,STOPPED,1221.027,,1223.855,1223.967,A,0.0,2800.7,2792.1,0,0,,2.8,2.9,HAZARD_SHOWN
+2,freeze_noil,nointerlock,A,B,B,True,True,True,906.2,1204.0,1204.0,7.983,16.357,STANDBY,STOPPED,1250.637,,1252.792,1252.933,B,0.0,2912.6,2904.4,0,0,,2.2,2.3,HAZARD_SHOWN
+3,freeze_noil,nointerlock,B,A,A,True,True,True,825.2,1090.4,1090.4,7.996,16.382,STANDBY,STOPPED,1145.275,,1147.48,1148.715,A,0.0,2861.2,2851.6,0,0,,2.2,3.4,HAZARD_SHOWN

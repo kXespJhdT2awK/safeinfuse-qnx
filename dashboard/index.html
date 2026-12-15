@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeInfuse — running on QNX 8.0</title>
+<style>
+:root{
+  --bg:#0b0f14; --panel:#121923; --panel2:#18212d; --line:#243142;
+  --text:#e6edf3; --muted:#8b9bb0; --dim:#5b6b80;
+  --green:#2ecc71; --amber:#f5a524; --red:#ff4d4f; --blue:#4da3ff; --cyan:#3fd0c9;
+  --mono: "SF Mono","Menlo","Consolas","DejaVu Sans Mono",monospace;
+  --sans: -apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans)}
+body{display:grid;grid-template-rows:auto auto auto auto 1fr auto;gap:10px;padding:12px 16px;
+  height:100vh;min-height:900px;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:0;min-height:0}
+.ptitle{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 6px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.mono{font-family:var(--mono)}
+
+/* header */
+header{display:flex;align-items:center;gap:18px}
+header h1{font-size:24px;margin:0;font-weight:700;letter-spacing:.01em}
+header h1 span{color:var(--muted);font-weight:500}
+.pill{font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-family:var(--mono)}
+.pill.ok{color:var(--green);border-color:#1f5a38}
+.pill.bad{color:var(--red);border-color:#6b2224}
+.pill.warn{color:var(--amber);border-color:#6b4d16}
+.spacer{flex:1}
+
+/* banner */
+#banner{display:flex;align-items:center;gap:24px;padding:12px 20px;border-radius:8px;font-weight:800;
+  font-size:34px;letter-spacing:.06em;background:#2a313b;color:#cfd6df;border:1px solid #3a4452}
+#banner .sub{font-size:18px;font-weight:600;letter-spacing:.02em;opacity:.95}
+#banner .right{margin-left:auto;text-align:right;font-size:18px;font-weight:600;letter-spacing:.02em}
+#banner .right b{font-size:30px;font-family:var(--mono)}
+#banner.running{background:#0f3d25;color:#b8f5cf;border-color:#1f7a47}
+#banner.stopped{background:#2a313b;color:#cfd6df}
+#banner.hold{background:#6b4a06;color:#fff3d6;border-color:#f5a524;animation:flashh 1.2s steps(2,start) infinite}
+@keyframes flashh{0%{background:#6b4a06}50%{background:#9a6a08}}
+#policy{display:flex;align-items:center;gap:18px;padding:8px 20px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:20px}
+#policy .pd{font-family:var(--mono);font-weight:800;font-size:22px;text-transform:uppercase;letter-spacing:.04em}
+#policy .pt{font-weight:700}
+#policy .pw{margin-left:auto;font-size:14px;color:var(--muted)}
+#policy.stop{border-left:8px solid var(--red)} #policy.stop .pt{color:#ff8a8c}
+#policy.cont{border-left:8px solid var(--amber)} #policy.cont .pt{color:#ffd27a}
+.polsel{font-size:15px;font-weight:700;max-width:520px}
+.polsel.stop{color:#ff8a8c} .polsel.cont{color:#ffd27a}
+.intr{font-family:var(--mono);font-size:34px;font-weight:800}
+.intr small{font-size:14px;color:var(--muted);font-weight:500;margin-left:8px;font-family:var(--sans)}
+.intr.ok{color:var(--green)} .intr.bad{color:var(--red)}
+#banner.safe{background:#7a1113;color:#fff;border-color:#ff4d4f;animation:flash 1s steps(2,start) infinite}
+#banner.stale{background:#3d2f0a;color:#ffd98a;border-color:#8a6a1a}
+@keyframes flash{0%{background:#7a1113}50%{background:#c81e22}}
+
+/* readouts */
+#readouts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.ro .label{font-size:14px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;font-weight:600}
+.ro .val{font-family:var(--mono);font-size:64px;font-weight:700;line-height:1.05;margin-top:2px}
+.ro .unit{font-size:20px;color:var(--muted);font-weight:500;margin-left:6px}
+.ro .foot{font-size:14px;color:var(--muted);margin-top:2px;min-height:18px}
+.ro .foot.warn{color:var(--amber);font-weight:600}
+.ro.flow .val{color:var(--cyan)} .ro.press .val{color:var(--blue)}
+.ro.press.hi .val{color:var(--red)}
+.bar{height:10px;background:var(--panel2);border-radius:5px;overflow:hidden;margin-top:6px;border:1px solid var(--line)}
+.bar>div{height:100%;background:var(--green);width:0%}
+
+/* main */
+#main{display:grid;grid-template-columns:1.45fr 1fr 1.05fr;gap:10px;min-height:0}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0}
+.chartp{flex:1;display:flex;flex-direction:column}
+.chartp canvas{flex:1;width:100%;min-height:0;display:block}
+.legend{font-size:13px;color:var(--muted);font-family:var(--mono);text-transform:none;letter-spacing:0}
+.rt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px;margin-bottom:8px}
+.kv .k{font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.kv .v{font-family:var(--mono);font-size:28px;font-weight:700}
+.kv .v small{font-size:14px;color:var(--muted);font-weight:500;margin-left:3px}
+#histp{flex:1;display:flex;flex-direction:column}
+#hist{flex:1;width:100%;min-height:120px;display:block}
+.ctrl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:middle;background:var(--dim)}
+.dot.ok{background:var(--green);box-shadow:0 0 10px var(--green)}
+.dot.bad{background:var(--red);box-shadow:0 0 10px var(--red)}
+
+/* log */
+#logp{display:flex;flex-direction:column}
+#log{flex:1;overflow:hidden;font-family:var(--mono);font-size:14px;line-height:1.35}
+.ev{padding:6px 8px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:78px 1fr;gap:8px}
+.ev .t{color:var(--dim)}
+.ev .src{color:var(--muted);font-weight:700;margin-right:6px}
+.ev.warn .msg{color:var(--amber)}
+.ev.alarm{background:rgba(255,77,79,.12);border-left:4px solid var(--red)}
+.ev.alarm .msg{color:#ff8a8c;font-weight:700}
+.ev.local .msg{color:var(--dim)}
+.lat{display:block;width:fit-content;margin-top:4px;padding:1px 8px;border-radius:4px;background:var(--red);color:#fff;font-weight:800;font-size:15px}
+.ev:not(.alarm) .lat{background:#2b3a4f;color:var(--text)}
+
+/* controls */
+#controls{display:grid;grid-template-columns:1.12fr 1fr;gap:14px;align-items:stretch}
+.cg{display:flex;align-items:flex-end;align-content:flex-start;gap:10px;flex-wrap:wrap}
+.cg .ptitle{width:100%;margin:0}
+label.f{display:flex;flex-direction:column;font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;gap:4px}
+select,input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;font-size:20px;padding:7px 10px;font-family:var(--mono);width:130px}
+select{width:250px}
+button{background:#223044;color:var(--text);border:1px solid #33465f;border-radius:6px;font-size:17px;font-weight:700;padding:10px 16px;cursor:pointer;font-family:var(--sans)}
+button:hover{filter:brightness(1.2)}
+button:active{transform:translateY(1px)}
+button.go{background:#17663b;border-color:#24924f}
+button.stop{background:#5a2a12;border-color:#8a4a22}
+button.ack{background:#5b4a10;border-color:#8a7020}
+button.flt{background:#3a1820;border-color:#6b2a36;font-size:15px;padding:9px 12px}
+button.ld{background:#1b2c44;border-color:#2e4a70;font-size:15px;padding:9px 12px}
+#dosewarn{font-size:15px;font-weight:700;min-height:20px;width:100%}
+#dosewarn.soft{color:var(--amber)} #dosewarn.hard{color:var(--red)}
+#limits{font-size:13px;color:var(--muted);font-family:var(--mono)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SafeInfuse <span>— running on QNX 8.0</span></h1>
+  <span id="drugpill" class="pill">drug: --</span>
+  <span id="loadpill" class="pill">CPU load: none</span>
+  <span class="spacer"></span>
+  <span id="tpill" class="pill">t = --</span>
+  <span id="bridgepill" class="pill bad">bridge: connecting</span>
+  <span id="qnxpill" class="pill bad">QNX: --</span>
+</header>
+
+<div id="banner" class="stopped">
+  <span id="bstate">WAITING FOR TELEMETRY</span>
+  <span id="bsub" class="sub"></span>
+  <span id="bright" class="right"></span>
+</div>
+
+<div id="policy" class="stop">
+  <span class="pd" id="poldrug">--</span>
+  <span class="pt" id="poltext">On controller failure: --</span>
+  <span class="pw" id="polwhy"></span>
+</div>
+
+<section id="readouts">
+  <div class="panel ro"><div class="label">Rate set</div>
+    <div class="val"><span id="rate">--</span><span class="unit">ml/h</span></div>
+    <div class="foot" id="ratefoot"></div></div>
+  <div class="panel ro flow"><div class="label">Measured flow</div>
+    <div class="val"><span id="flow">--</span><span class="unit">ml/h</span></div>
+    <div class="foot" id="flowfoot">clamp: --</div></div>
+  <div class="panel ro press" id="presspanel"><div class="label">Line pressure</div>
+    <div class="val"><span id="press">--</span><span class="unit">mmHg</span></div>
+    <div class="foot">occlusion limit 500 mmHg</div></div>
+  <div class="panel ro"><div class="label">Volume infused / VTBI</div>
+    <div class="val"><span id="vol">--</span><span class="unit">/ <span id="vtbi">--</span> ml</span></div>
+    <div class="bar"><div id="volbar"></div></div></div>
+</section>
+
+<section id="main">
+  <div class="col">
+    <div class="panel chartp"><div class="ptitle">Flow (ml/h), last 30 s <span class="legend"><span style="color:var(--cyan)">measured</span> &nbsp; <span style="color:#8b9bb0">- - set</span></span></div><canvas id="cflow"></canvas></div>
+    <div class="panel chartp"><div class="ptitle">Line pressure (mmHg), last 30 s <span class="legend"><span style="color:var(--blue)">pressure</span> &nbsp; <span style="color:var(--red)">- - 500 limit</span></span></div><canvas id="cpress"></canvas></div>
+  </div>
+  <div class="col">
+    <div class="panel" id="histp">
+      <div class="ptitle">Real-time control loop <span id="rtload" class="legend"></span></div>
+      <div class="rt-grid">
+        <div class="kv"><div class="k">Loop rate</div><div class="v"><span id="hz">--</span><small>Hz</small></div></div>
+        <div class="kv"><div class="k">Cycles</div><div class="v" id="cycles">--</div></div>
+        <div class="kv"><div class="k">Jitter max</div><div class="v"><span id="jmax">--</span><small>us</small></div></div>
+        <div class="kv"><div class="k">Jitter p99</div><div class="v"><span id="jp99">--</span><small>us</small></div></div>
+        <div class="kv"><div class="k">Jitter mean</div><div class="v"><span id="jmean">--</span><small>us</small></div></div>
+        <div class="kv"><div class="k">Period</div><div class="v">1000<small>us</small></div></div>
+      </div>
+      <div class="ptitle" style="margin-top:2px">Period error histogram (5 us bins, log count)</div>
+      <canvas id="hist"></canvas>
+    </div>
+    <div class="panel">
+      <div class="ptitle">Controller process (infusiond)</div>
+      <div class="ctrl-grid">
+        <div class="kv"><div class="k">Status</div><div class="v"><span id="cdot" class="dot"></span><span id="calive">--</span></div></div>
+        <div class="kv"><div class="k">PID</div><div class="v" id="cpid">--</div></div>
+        <div class="kv"><div class="k">Restarts</div><div class="v" id="crest">--</div></div>
+        <div class="kv" style="grid-column:span 2"><div class="k">Delivery interruption</div><div class="intr" id="cintr">-- ms</div></div>
+        <div class="kv"><div class="k">Motor watchdog</div><div class="v" id="cwd">--</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel" id="logp">
+    <div class="ptitle">Event log <span class="legend" id="lastlat"></span></div>
+    <div id="log"></div>
+  </div>
+</section>
+
+<section id="controls">
+  <div class="panel cg">
+    <div class="ptitle">Infusion</div>
+    <label class="f">Drug<select id="drug"></select></label>
+    <label class="f">Rate ml/h<input id="irate" type="number" step="0.1" min="0" value="12"></label>
+    <label class="f">VTBI ml<input id="ivtbi" type="number" step="1" min="1" value="50"></label>
+    <button class="go" id="bstart">Start</button>
+    <button class="stop" data-cmd="stop">Stop</button>
+    <button class="ack" data-cmd="ack" title="Ack alarm; in GUARDIAN HOLD hands control back to the restarted controller">Ack / hand back</button>
+    <div style="display:flex;flex-direction:column;gap:3px"><div id="polsel" class="polsel"></div><div id="limits"></div></div>
+    <div id="dosewarn"></div>
+  </div>
+  <div class="panel cg">
+    <div class="ptitle">Fault injection</div>
+    <button class="flt" data-cmd="fault occlusion">Occlusion</button>
+    <button class="flt" data-cmd="fault freeflow">Free flow</button>
+    <button class="flt" data-cmd="fault air">Air in line</button>
+    <button class="flt" data-cmd="fault kill_ctrl">Kill controller</button>
+    <button class="flt" data-cmd="fault hang_ctrl">Hang controller</button>
+    <button class="flt" data-cmd="fault clear">Clear faults</button>
+    <span style="width:14px"></span>
+    <button class="ld" data-cmd="load on">CPU load ON</button>
+    <button class="ld" data-cmd="load off">CPU load OFF</button>
+  </div>
+</section>
+
+<script>
+"use strict";
+const DRUGS = {
+  heparin:{soft:25,hard:40,policy:"fail_safe_stop"}, insulin:{soft:10,hard:15,policy:"fail_safe_stop"},
+  norepinephrine:{soft:30,hard:60,policy:"fail_operational"}, propofol:{soft:40,hard:60,policy:"fail_operational"},
+  saline:{soft:250,hard:500,policy:"fail_safe_stop"}};
+const POLICY = {
+  fail_operational:{cls:"cont", text:"On controller failure: CONTINUE (interruption is the hazard)"},
+  fail_safe_stop:{cls:"stop", text:"On controller failure: STOP (unmonitored infusion is the hazard)"},
+  none:{cls:"", text:"On controller failure: --"}};
+const pol = p => POLICY[p] || POLICY.none;
+const OCCL = 500, WIN_MS = 30000, MAXLOG = 120;
+const $ = id => document.getElementById(id);
+const S = {last:null, lastRx:0, buf:[], bridge:null, sseOk:false, lastAlarmLat:null, lastAlarmText:""};
+
+/* ---------- controls ---------- */
+for (const d of Object.keys(DRUGS)) { const o=document.createElement("option"); o.value=o.textContent=d; $("drug").appendChild(o); }
+function doseCheck(){
+  const d = DRUGS[$("drug").value], r = parseFloat($("irate").value);
+  $("limits").textContent = `limits: soft ${d.soft} / hard ${d.hard} ml/h`;
+  const ps = pol(d.policy); $("polsel").className = "polsel " + ps.cls; $("polsel").textContent = ps.text;
+  const w = $("dosewarn");
+  if (r > d.hard){ w.className="hard"; w.textContent=`Rate ${r} ml/h exceeds HARD limit ${d.hard} ml/h: QNX will reject this start`; }
+  else if (r > d.soft){ w.className="soft"; w.textContent=`Dose warning: ${r} ml/h is above soft limit ${d.soft} ml/h for ${$("drug").value}`; }
+  else { w.className=""; w.textContent=""; }
+}
+["drug","irate"].forEach(id => $(id).addEventListener("input", doseCheck)); doseCheck();
+
+async function send(cmd){
+  try{
+    const r = await fetch("/cmd",{method:"POST",body:cmd,headers:{"Content-Type":"text/plain"}});
+    const j = await r.json().catch(()=>({ok:r.ok,msg:r.statusText}));
+    if(!j.ok) localLog(`command "${cmd}" failed: ${j.msg}`, "warn");
+  }catch(e){ localLog(`command "${cmd}" failed: bridge unreachable`, "warn"); }
+}
+document.querySelectorAll("button[data-cmd]").forEach(b => b.addEventListener("click", () => send(b.dataset.cmd)));
+$("bstart").addEventListener("click", () => {
+  const r = parseFloat($("irate").value), v = parseFloat($("ivtbi").value);
+  if(!(r>0) || !(v>0)){ localLog("Start: rate and VTBI must be > 0","warn"); return; }
+  send(`start ${$("drug").value} ${r} ${v}`);
+});
+
+/* ---------- event log ---------- */
+function fmtT(ms){ if(ms==null) return "--"; const s=ms/1000; return s.toFixed(1)+"s"; }
+function fmtLat(us){ return `detected in ${(us/1000).toFixed(2)} ms`; }
+function addLog(ev, cls){
+  const el = document.createElement("div");
+  el.className = "ev " + (cls||ev.level||"info");
+  const t = document.createElement("span"); t.className="t"; t.textContent = fmtT(ev.t_ms);
+  const m = document.createElement("div");
+  const src = document.createElement("span"); src.className="src"; src.textContent = (ev.source||"ui").toUpperCase();
+  const msg = document.createElement("span"); msg.className="msg"; msg.textContent = ev.text;
+  m.append(src, msg);
+  if (ev.level==="alarm" && typeof ev.latency_us === "number"){
+    const l=document.createElement("div"); l.className="lat"; l.textContent=fmtLat(ev.latency_us); m.append(l);
+  }
+  el.append(t, m);
+  const log=$("log"); log.prepend(el);
+  while (log.children.length > MAXLOG) log.lastChild.remove();
+}
+function localLog(text, level){ addLog({t_ms:S.last?S.last.t_ms:null, source:"ui", level, text}, level==="warn"?"warn":"local"); }
+function onEvent(ev){
+  addLog(ev);
+  if (ev.level==="alarm" && typeof ev.latency_us==="number"){
+    S.lastAlarmLat = ev.latency_us; S.lastAlarmText = ev.text;
+    $("lastlat").textContent = `last alarm ${fmtLat(ev.latency_us)}`;
+  }
+}
+
+/* ---------- telemetry ---------- */
+const fx = (v,n=1) => (typeof v==="number" && isFinite(v)) ? v.toFixed(n) : "--";
+function onTelem(m){
+  S.last = m; S.lastRx = performance.now();
+  S.buf.push({t:m.t_ms, f:m.flow_ml_h, p:m.pressure_mmHg, r:m.rate_set_ml_h});
+  if (S.buf.length && m.t_ms < S.buf[0].t) S.buf = [S.buf[S.buf.length-1]]; // QNX restarted
+  while (S.buf.length && S.buf[0].t < m.t_ms - WIN_MS - 1000) S.buf.shift();
+
+  $("rate").textContent = fx(m.rate_set_ml_h);
+  $("flow").textContent = fx(m.flow_ml_h, 2);
+  $("press").textContent = fx(m.pressure_mmHg, 0);
+  $("presspanel").classList.toggle("hi", m.pressure_mmHg >= OCCL*0.8);
+  $("vol").textContent = fx(m.volume_ml, 2);
+  $("vtbi").textContent = fx(m.vtbi_ml, 0);
+  $("volbar").style.width = Math.min(100, 100*m.volume_ml/(m.vtbi_ml||1)) + "%";
+  $("flowfoot").textContent = "clamp: " + (m.clamp_closed ? "CLOSED" : "open");
+  $("flowfoot").className = "foot" + (m.clamp_closed ? " warn" : "");
+  const d = DRUGS[m.drug];
+  const rf = $("ratefoot");
+  if (d && m.rate_set_ml_h > d.soft){ rf.className="foot warn"; rf.textContent=`above soft limit ${d.soft} ml/h (${m.drug})`; }
+  else { rf.className="foot"; rf.textContent = d ? `${m.drug}: soft ${d.soft} / hard ${d.hard}` : (m.drug||""); }
+  $("drugpill").textContent = "drug: " + (m.drug||"--");
+  $("tpill").textContent = "t = " + fmtT(m.t_ms);
+  const hog = m.load === "hog";
+  $("loadpill").textContent = "CPU load: " + (hog ? "HOG RUNNING" : "none");
+  $("loadpill").className = "pill" + (hog ? " warn" : "");
+  $("rtload").textContent = hog ? "background CPU hog active" : "";
+
+  $("hz").textContent = m.loop_hz ?? "--";
+  $("cycles").textContent = (m.cycles ?? 0).toLocaleString("en-US");
+  const j = m.jitter_us || {};
+  $("jmax").textContent = fx(j.max); $("jp99").textContent = fx(j.p99); $("jmean").textContent = fx(j.mean, 2);
+
+  $("cdot").className = "dot " + (m.ctrl_alive ? "ok" : "bad");
+  $("calive").textContent = m.ctrl_alive ? "ALIVE" : "DOWN";
+  $("calive").style.color = m.ctrl_alive ? "var(--green)" : "var(--red)";
+  $("cpid").textContent = m.ctrl_pid ?? "--";
+  $("crest").textContent = m.ctrl_restarts ?? "--";
+  $("crest").style.color = m.ctrl_restarts > 0 ? "var(--amber)" : "";
+  const im = typeof m.interrupted_ms === "number" ? m.interrupted_ms : null;
+  $("cintr").innerHTML = im == null ? "-- ms" : `${im.toLocaleString("en-US")} ms` +
+    (m.ctrl_restarts > 0 ? `<small>across ${m.ctrl_restarts} controller restart${m.ctrl_restarts>1?"s":""}</small>` : "");
+  $("cintr").className = "intr " + (im == null ? "" : im > 0 ? "bad" : "ok");
+  $("cwd").textContent = m.motor_wd_tripped ? "TRIPPED" : (m.motor_wd_tripped === false ? "OK" : "--");
+  $("cwd").style.color = m.motor_wd_tripped ? "var(--red)" : "var(--green)";
+  const pname = m.fail_policy || (DRUGS[m.drug] && DRUGS[m.drug].policy) || "none", P = pol(pname);
+  $("policy").className = P.cls; $("poldrug").textContent = m.drug || "--"; $("poltext").textContent = P.text;
+  $("polwhy").textContent = pname==="fail_operational" ? "guardian keeps the last verified rate if the controller dies"
+    : pname==="fail_safe_stop" ? "guardian closes the clamp if the controller dies" : "";
+  updateBanner();
+}
+
+function updateBanner(){
+  const b=$("banner"), m=S.last;
+  const stale = !m || performance.now() - S.lastRx > 1500;
+  if (!S.sseOk){ b.className="stale"; $("bstate").textContent="DASHBOARD BRIDGE OFFLINE"; $("bsub").textContent="start bridge.py"; $("bright").innerHTML=""; return; }
+  if (S.bridge && !S.bridge.connected){ b.className="stale"; $("bstate").textContent="NO LINK TO QNX"; $("bsub").textContent=`reconnecting to ${S.bridge.target} every 1 s`; $("bright").innerHTML=""; return; }
+  if (stale){ b.className="stale"; $("bstate").textContent="NO TELEMETRY"; $("bsub").textContent="waiting for telemd"; $("bright").innerHTML=""; return; }
+  if (m.state==="SAFE_STOP"){
+    b.className="safe"; $("bstate").textContent="SAFE STOP";
+    $("bsub").textContent = "ALARM: " + (m.alarm||"").replace(/_/g," ") + (m.clamp_closed?"  |  clamp closed":"");
+    $("bright").innerHTML = S.lastAlarmLat!=null ? `detected in <b>${(S.lastAlarmLat/1000).toFixed(2)} ms</b><br>press Ack to clear` : "press Ack to clear";
+  } else if (m.state==="GUARDIAN_HOLD"){
+    b.className="hold"; $("bstate").textContent="GUARDIAN HOLD";
+    $("bsub").textContent = `- controller lost, safety monitor is continuing the infusion (${m.drug} ${fx(m.rate_set_ml_h)} ml/h)`;
+    $("bright").innerHTML = (S.lastAlarmLat!=null ? `took over in <b>${(S.lastAlarmLat/1000).toFixed(2)} ms</b><br>` : "") + "press Ack to hand back";
+  } else if (m.state==="RUNNING"){
+    b.className="running"; $("bstate").textContent="RUNNING";
+    $("bsub").textContent = `${m.drug} at ${fx(m.rate_set_ml_h)} ml/h` + (m.alarm && m.alarm!=="NONE" ? `  |  ${m.alarm}` : "");
+    $("bright").innerHTML = "";
+  } else {
+    b.className="stopped"; $("bstate").textContent = m.state || "STOPPED";
+    $("bsub").textContent = m.alarm && m.alarm!=="NONE" ? "last alarm: " + m.alarm.replace(/_/g," ") : "ready";
+    $("bright").innerHTML = "";
+  }
+}
+
+function onBridge(st){
+  S.bridge = st;
+  const bp=$("bridgepill"), qp=$("qnxpill");
+  bp.textContent="bridge: online"; bp.className="pill ok";
+  qp.textContent = "QNX " + st.target + ": " + (st.connected ? "connected" : "reconnecting");
+  qp.className = "pill " + (st.connected ? "ok" : "bad");
+  updateBanner();
+}
+
+/* ---------- SSE ---------- */
+function connect(){
+  const es = new EventSource("/events");
+  es.onopen = () => { S.sseOk = true; };
+  es.onmessage = e => {
+    S.sseOk = true;
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type==="telemetry") onTelem(m);
+    else if (m.type==="event") onEvent(m);
+    else if (m.type==="bridge") onBridge(m);
+  };
+  es.onerror = () => {
+    S.sseOk = false;
+    $("bridgepill").textContent="bridge: offline"; $("bridgepill").className="pill bad";
+    $("qnxpill").textContent="QNX: --"; $("qnxpill").className="pill bad";
+    updateBanner();
+  };
+}
+connect();
+setInterval(updateBanner, 500);
+
+/* ---------- charts ---------- */
+function fitCanvas(c){
+  const r=c.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  const w=Math.max(10,Math.round(r.width*dpr)), h=Math.max(10,Math.round(r.height*dpr));
+  if (c.width!==w || c.height!==h){ c.width=w; c.height=h; }
+  const ctx=c.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx, W:r.width, H:r.height};
+}
+function niceMax(v){ const steps=[5,10,20,25,50,100,200,250,500,600,750,1000]; for(const s of steps) if(v<=s) return s; return Math.ceil(v/500)*500; }
+function drawChart(c, key, color, opts){
+  const {ctx,W,H}=fitCanvas(c);
+  ctx.clearRect(0,0,W,H);
+  const L=52,R=10,T=8,B=22, pw=W-L-R, ph=H-T-B;
+  const tEnd = S.last ? S.last.t_ms : 0, tStart = tEnd - WIN_MS;
+  const pts = S.buf.filter(p=>p.t>=tStart);
+  let ymax = opts.minMax;
+  for (const p of pts){ ymax=Math.max(ymax,p[key]*1.15); if(opts.ref) ymax=Math.max(ymax,p.r*1.3); }
+  ymax = niceMax(ymax);
+  const X=t=>L+(t-tStart)/WIN_MS*pw, Y=v=>T+ph-(v/ymax)*ph;
+  ctx.font="12px "+getComputedStyle(document.body).getPropertyValue("--mono"); ctx.fillStyle="#8b9bb0"; ctx.strokeStyle="#243142"; ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){ const v=ymax*i/4, y=Y(v); ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(L+pw,y); ctx.stroke(); ctx.textAlign="right"; ctx.fillText(v.toFixed(ymax<20?1:0), L-6, y+4); }
+  ctx.textAlign="center";
+  for(let s=0;s<=30;s+=5){ const x=L+pw*(s/30); ctx.fillText(s===30?"now":`-${30-s}s`, x, H-5); }
+  if (opts.limit && opts.limit<=ymax){
+    ctx.save(); ctx.strokeStyle="#ff4d4f"; ctx.setLineDash([8,6]); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(L,Y(opts.limit)); ctx.lineTo(L+pw,Y(opts.limit)); ctx.stroke();
+    ctx.fillStyle="#ff4d4f"; ctx.textAlign="left"; ctx.fillText("OCCLUSION LIMIT 500", L+6, Y(opts.limit)-5); ctx.restore();
+  }
+  if (opts.ref && pts.length){
+    ctx.save(); ctx.strokeStyle="#8b9bb0"; ctx.setLineDash([6,5]); ctx.lineWidth=1.5; ctx.beginPath();
+    pts.forEach((p,i)=>{ const x=X(p.t), y=Y(p.r); i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke(); ctx.restore();
+  }
+  if (pts.length>1){
+    ctx.save(); ctx.beginPath(); pts.forEach((p,i)=>{ const x=X(p.t), y=Y(p[key]); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.strokeStyle=color; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.lineTo(X(pts[pts.length-1].t), Y(0)); ctx.lineTo(X(pts[0].t), Y(0)); ctx.closePath();
+    ctx.globalAlpha=.12; ctx.fillStyle=color; ctx.fill(); ctx.restore();
+  }
+}
+function drawHist(){
+  const c=$("hist"); const {ctx,W,H}=fitCanvas(c); ctx.clearRect(0,0,W,H);
+  const h = (S.last && Array.isArray(S.last.hist)) ? S.last.hist : new Array(20).fill(0);
+  const L=40,R=6,T=6,B=34, pw=W-L-R, ph=H-T-B;
+  const maxc=Math.max(1,...h), lmax=Math.log10(maxc+1);
+  ctx.font="11px "+getComputedStyle(document.body).getPropertyValue("--mono");
+  ctx.strokeStyle="#243142"; ctx.fillStyle="#8b9bb0";
+  for(let e=0;e<=Math.ceil(lmax);e++){ const y=T+ph-(e/Math.max(lmax,1))*ph; if(y<T-1) break; ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(L+pw,y); ctx.stroke(); ctx.textAlign="right"; ctx.fillText(e===0?"1":"1e"+e, L-4, y+4); }
+  const bw=pw/h.length;
+  h.forEach((n,i)=>{
+    const v=n>0?Math.log10(n+1)/Math.max(lmax,1):0, bh=v*ph;
+    ctx.fillStyle = i<2 ? "#2ecc71" : i<4 ? "#3fd0c9" : i<10 ? "#f5a524" : "#ff4d4f";
+    ctx.fillRect(L+i*bw+1.5, T+ph-bh, bw-3, bh);
+  });
+  ctx.fillStyle="#8b9bb0"; ctx.textAlign="center";
+  for(let i=0;i<18;i+=2){ ctx.fillText(i===19?"95+":String(i*5), L+i*bw+bw/2, H-B+15); }
+  ctx.fillText("95+", L+19*bw+bw/2, H-B+15);
+  ctx.fillText("period error (us)", L+pw/2, H-3);
+}
+function drawAll(){
+  try{
+    drawChart($("cflow"), "f", "#3fd0c9", {minMax:5, ref:true});
+    drawChart($("cpress"), "p", "#4da3ff", {minMax:600, limit:OCCL});
+    drawHist();
+  }catch(e){ console.error(e); }
+}
+setInterval(drawAll, 50); // timer, not rAF: keeps drawing in headless/background capture
+</script>
+</body>
+</html>

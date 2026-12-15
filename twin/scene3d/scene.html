@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwinPump bedside</title>
+<style>
+:root{--bg:#0b0f14;--panel:#121923;--line:#243142;--text:#e6edf3;--muted:#8b9bb0;
+  --teal:#3fd0c9;--amber:#f5a524;--red:#ff4d4f;--green:#2ecc71;--blue:#7cc4ff;
+  --sans:-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"SF Mono",Menlo,Consolas,monospace}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:var(--text);font-family:var(--sans)}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;left:0;top:0;right:0;padding:20px 24px 40px;background:linear-gradient(#0b0f14 0%,rgba(11,15,20,.85) 55%,rgba(11,15,20,0));display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#hud .t{font-size:15px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
+#hud .t b{color:var(--text);letter-spacing:.06em;font-size:20px;display:block;text-transform:none;margin-top:4px}
+#src{font-family:var(--mono);font-size:14px;color:var(--muted);border:1px solid var(--line);background:rgba(18,25,35,.8);padding:4px 10px;border-radius:999px}
+#src.live{color:var(--green);border-color:#1f5a38}
+#src.bad{color:var(--red);border-color:#6b2224}
+#cap{position:absolute;left:24px;bottom:24px;max-width:calc(100% - 48px);background:rgba(12,17,24,.88);border:1px solid var(--line);
+  border-left:6px solid var(--teal);border-radius:8px;padding:14px 20px 14px 18px;pointer-events:none;transition:border-color .3s}
+#cap .k{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:4px}
+#cap .m{font-size:30px;font-weight:700;line-height:1.2}
+#cap .s{font-size:18px;color:var(--muted);margin-top:6px;font-family:var(--mono)}
+#cap.warn{border-left-color:var(--amber)} #cap.alarm{border-left-color:var(--red)} #cap.frost{border-left-color:var(--blue)}
+#fps{position:absolute;right:10px;bottom:6px;font:11px var(--mono);color:#3a4656}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div class="t">What the experiment models<b>ICU bedside: one IV line, two pumps, one interlock</b></div><div id="src">connecting…</div></div>
+<div id="cap"><div class="k">Situation</div><div class="m" id="capm">Waiting for telemetry…</div><div class="s" id="caps"></div></div>
+<div id="fps"></div>
+<script type="module">
+import * as THREE from "three";
+
+/* ======================= params ======================= */
+const Q = new URLSearchParams(location.search);
+const BRIDGE = Q.get("bridge") || "";          // via serve.py proxy: /events?bridge=...
+const REPLAY = Q.get("replay");
+const SEEK = parseFloat(Q.get("t") || "0");     // replay start time (s)
+const SPEED = parseFloat(Q.get("speed") || "1");
+const ORBIT = Q.get("orbit") !== "0";
+const LITE = Q.get("lite") === "1";
+
+/* ======================= telemetry state ======================= */
+const S = { C:null, Ct:-1e9, P:{A:null,B:null}, Pt:{A:-1e9,B:-1e9}, vmFrozen:{A:false,B:false},
+  link:{A:null,B:null,C:null}, events:[] };
+let clockNow = () => performance.now()/1000;     // replay overrides with virtual clock
+function ingest(m){
+  const src = m.src; if (!src) return;
+  const now = clockNow();
+  if (m.type === "bridge"){ S.link[src] = !!m.connected; return; }
+  if (m.type === "vm"){ if (m.ok){ if (m.action==="freeze") S.vmFrozen[src]=true; if (m.action==="resume"||m.action==="quit") S.vmFrozen[src]=false; } return; }
+  if (src === "C"){
+    if (m.type === "arbiter" || (m.pumps && m.cut)) { S.C = m; S.Ct = now; return; }
+    if (m.type === "event") S.events.push({t:now, e:m});
+    return;
+  }
+  if (m.type === "telemetry"){ S.P[src] = m; S.Pt[src] = now; }
+}
+const srcEl = document.getElementById("src");
+if (REPLAY){
+  srcEl.textContent = "REPLAY " + REPLAY.split("/").pop();
+  const txt = await (await fetch(REPLAY, {cache:"no-store"})).text();
+  const rows = txt.split("\n").filter(Boolean).map(l=>{ try{return JSON.parse(l);}catch{return null;} }).filter(Boolean);
+  rows.forEach((r,i)=>{ if (r._t === undefined) r._t = i*0.05; });
+  const T_END = rows.length ? rows[rows.length-1]._t + 0.5 : 1;
+  let vt = SEEK, idx = 0, last = performance.now();
+  // pre-roll up to SEEK instantly
+  clockNow = () => vt;
+  function step(){
+    const n = performance.now(); vt += (n-last)/1000*SPEED; last = n;
+    if (vt >= T_END){ vt = 0; idx = 0; Object.assign(S,{C:null,Ct:-1e9,P:{A:null,B:null},Pt:{A:-1e9,B:-1e9},vmFrozen:{A:false,B:false},events:[]}); resetDerived(); }
+    while (idx < rows.length && rows[idx]._t <= vt){ const r = rows[idx++]; const save = vt; vt = r._t; ingest(r); vt = save; }
+  }
+  window.__replayStep = step;
+  window.__vt = () => vt;
+  setInterval(step, 16);
+} else {
+  const url = (BRIDGE && !location.protocol.startsWith("file"))
+     ? "/events?bridge=" + encodeURIComponent(BRIDGE) : (BRIDGE ? BRIDGE + "/events" : "/events");
+  const es = new EventSource(url);
+  es.onopen = () => { srcEl.textContent = "LIVE telemetry"; srcEl.className = "live"; };
+  es.onerror = () => { srcEl.textContent = "bridge unreachable"; srcEl.className = "bad"; };
+  es.onmessage = ev => { try { ingest(JSON.parse(ev.data)); } catch {} };
+}
+
+/* ======================= renderer / scene ======================= */
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
+renderer.setPixelRatio(LITE ? 1 : Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0f14);
+scene.fog = new THREE.Fog(0x0b0f14, 5.5, 11);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 50);
+
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x1a2230, 0.55));
+const key = new THREE.DirectionalLight(0xfff4e6, 1.6); key.position.set(2.5, 4.5, 3); key.castShadow = true;
+key.shadow.mapSize.set(1024,1024); key.shadow.camera.left=-3; key.shadow.camera.right=3; key.shadow.camera.top=3; key.shadow.camera.bottom=-3; key.shadow.bias=-0.0005;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x3fd0c9, 0.55); rim.position.set(-3, 2.5, -2.5); scene.add(rim);
+const fill = new THREE.PointLight(0x9fc3ff, 0.6, 6); fill.position.set(0.3, 2.2, 2.0); scene.add(fill);
+
+const M = (c, o={}) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.7, metalness:.05}, o));
+function mesh(geo, mat, parent, pos, rot){ const m = new THREE.Mesh(geo, mat); if (pos) m.position.set(...pos); if (rot) m.rotation.set(...rot); m.castShadow = m.receiveShadow = true; (parent||scene).add(m); return m; }
+function rbox(w,h,d,r=0.02){ // rounded box via extrude
+  const s = new THREE.Shape(); const x=-w/2,y=-h/2;
+  s.moveTo(x+r,y); s.lineTo(x+w-r,y); s.quadraticCurveTo(x+w,y,x+w,y+r); s.lineTo(x+w,y+h-r); s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  s.lineTo(x+r,y+h); s.quadraticCurveTo(x,y+h,x,y+h-r); s.lineTo(x,y+r); s.quadraticCurveTo(x,y,x+r,y);
+  const g = new THREE.ExtrudeGeometry(s,{depth:d-2*r, bevelEnabled:true, bevelThickness:r, bevelSize:r*0.6, bevelSegments:2, curveSegments:6});
+  g.translate(0,0,-(d-2*r)/2); return g;
+}
+
+/* room */
+mesh(new THREE.PlaneGeometry(14,14), M(0x111821,{roughness:.95}), scene, [0,0,0], [-Math.PI/2,0,0]);
+const wall = mesh(new THREE.PlaneGeometry(14,5), M(0x0f151d,{roughness:1}), scene, [0,2.5,-1.6]);
+// faint wall panel + monitor glow strip
+mesh(new THREE.BoxGeometry(3.2,0.06,0.04), M(0x1a2633,{emissive:0x0d2a2a, emissiveIntensity:.6}), scene, [0.2,1.55,-1.57]);
+const floorGrid = new THREE.GridHelper(14, 28, 0x1c2733, 0x151d27); floorGrid.position.y = 0.002; scene.add(floorGrid);
+
+/* bed: along x, head at -x */
+const bed = new THREE.Group(); scene.add(bed); bed.position.set(0.25,0,-0.35);
+const frameMat = M(0x8c99a8,{metalness:.6, roughness:.35});
+mesh(new THREE.BoxGeometry(2.1,0.12,0.95), M(0x2a3440,{metalness:.3,roughness:.5}), bed, [0,0.42,0]);
+for (const sx of [-0.95,0.95]) for (const sz of [-0.4,0.4]) { mesh(new THREE.CylinderGeometry(0.025,0.025,0.36,10), frameMat, bed, [sx,0.2,sz]); mesh(new THREE.SphereGeometry(0.05,12,8), M(0x222a33), bed, [sx,0.05,sz]); }
+mesh(rbox(2.02,0.16,0.9,0.05), M(0xdfe6ee,{roughness:.9}), bed, [0,0.56,0]);                // mattress
+mesh(rbox(0.07,0.55,0.95,0.03), M(0x3a4756,{roughness:.5}), bed, [-1.05,0.78,0]);           // headboard
+mesh(rbox(0.07,0.35,0.95,0.03), M(0x3a4756,{roughness:.5}), bed, [1.05,0.68,0]);            // footboard
+// side rail (far side only, so the arm and line stay visible)
+mesh(new THREE.BoxGeometry(1.0,0.04,0.03), frameMat, bed, [-0.3,0.82,-0.47]);
+mesh(new THREE.BoxGeometry(1.0,0.04,0.03), frameMat, bed, [-0.3,0.72,-0.47]);
+// pillow
+mesh(rbox(0.42,0.12,0.6,0.05), M(0xf2f5f8,{roughness:.95}), bed, [-0.78,0.69,0]);
+
+/* patient (stylised, calm) */
+const skin = M(0xc9a58a,{roughness:.8});
+const gown = M(0x6f93b8,{roughness:.9});
+const blanket = M(0x2f6f73,{roughness:.95});
+const pat = new THREE.Group(); bed.add(pat);
+mesh(new THREE.SphereGeometry(0.115,24,18), skin, pat, [-0.74,0.82,0]);                   // head
+mesh(new THREE.SphereGeometry(0.121,24,18,0,Math.PI*2,0,Math.PI*0.55), M(0x3b2c24,{roughness:.95}), pat, [-0.755,0.825,0],[0,0,Math.PI/2+0.35]);
+mesh(new THREE.CylinderGeometry(0.05,0.055,0.08,12), skin, pat, [-0.62,0.76,0],[0,0,Math.PI/2]);
+const torso = mesh(new THREE.CapsuleGeometry(0.17,0.42,6,16), gown, pat, [-0.32,0.72,0],[0,0,Math.PI/2]); torso.scale.set(1,1,0.62);
+const blk = mesh(rbox(1.25,0.14,0.82,0.06), blanket, pat, [0.32,0.70,0]);                 // blanket over legs/hips
+mesh(new THREE.BoxGeometry(1.26,0.02,0.83), M(0xe8eef3,{roughness:.9}), pat, [-0.31,0.77,0]).scale.set(0.02,1,1); // folded sheet edge
+mesh(rbox(0.12,0.15,0.82,0.05), M(0xe8eef3,{roughness:.9}), pat, [-0.28,0.73,0]);
+// arms: left (far) by side, right (near, +z) slightly out with IV in forearm
+mesh(new THREE.CapsuleGeometry(0.045,0.26,4,10), gown, pat, [-0.42,0.70,-0.25],[0,0,Math.PI/2]);
+mesh(new THREE.CapsuleGeometry(0.04,0.26,4,10), skin, pat, [-0.12,0.68,-0.27],[0,0,Math.PI/2]);
+mesh(new THREE.CapsuleGeometry(0.045,0.24,4,10), gown, pat, [-0.42,0.70,0.27],[0,0.18,Math.PI/2]);
+const forearm = mesh(new THREE.CapsuleGeometry(0.04,0.26,4,10), skin, pat, [-0.14,0.68,0.33],[0,0.12,Math.PI/2]);
+mesh(new THREE.BoxGeometry(0.07,0.012,0.06), M(0xf3f6fa,{roughness:.6}), pat, [-0.17,0.722,0.335]);  // dressing
+// cannula point (world)
+bed.updateMatrixWorld(true);
+const CANNULA = new THREE.Vector3(-0.17,0.73,0.36).applyMatrix4(bed.matrixWorld);
+
+/* IV pole: near side of the head end */
+const pole = new THREE.Group(); scene.add(pole); pole.position.set(-1.05,0,0.62); pole.rotation.y = 0.55;
+const chrome = M(0xc4ccd6,{metalness:.85, roughness:.25});
+mesh(new THREE.CylinderGeometry(0.016,0.016,2.05,12), chrome, pole, [0,1.03,0]);
+for (let i=0;i<5;i++){ const a=i/5*Math.PI*2; const leg = mesh(new THREE.BoxGeometry(0.3,0.025,0.035), chrome, pole, [Math.cos(a)*0.15,0.07,Math.sin(a)*0.15],[0,-a,0]); mesh(new THREE.SphereGeometry(0.03,10,8), M(0x1b222b), pole, [Math.cos(a)*0.29,0.03,Math.sin(a)*0.29]); }
+mesh(new THREE.TorusGeometry(0.06,0.008,8,20,Math.PI), chrome, pole, [0.06,2.06,0],[0,0,0]);
+// IV bag
+const bag = mesh(rbox(0.16,0.24,0.05,0.025), new THREE.MeshPhysicalMaterial({color:0xdff4ff, transparent:true, opacity:.55, roughness:.15, transmission:0, metalness:0}), pole, [0.12,1.86,0]);
+mesh(new THREE.BoxGeometry(0.13,0.12,0.035), M(0x9fd8ff,{transparent:true,opacity:.6, emissive:0x1a3a4a}), pole, [0.12,1.81,0]);
+
+/* canvas textures */
+function canvasTex(w,h){ const c=document.createElement("canvas"); c.width=w; c.height=h; const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return {c, g:c.getContext("2d"), t}; }
+function label(text, opt={}){
+  const fs = opt.size||64, pad=24, font = `${opt.weight||700} ${fs}px -apple-system,Segoe UI,Helvetica,Arial,sans-serif`;
+  const T = canvasTex(1024,  fs+pad*2); T.g.font = font; const w = Math.ceil(T.g.measureText(text).width)+pad*2;
+  T.c.width = Math.min(2048,w); T.g.font = font;
+  const draw = (txt, bg, fg, border) => {
+    const g=T.g; g.clearRect(0,0,T.c.width,T.c.height);
+    if (bg){ g.fillStyle=bg; roundRect(g,2,2,T.c.width-4,T.c.height-4,18); g.fill(); }
+    if (border){ g.strokeStyle=border; g.lineWidth=4; roundRect(g,2,2,T.c.width-4,T.c.height-4,18); g.stroke(); }
+    g.fillStyle=fg; g.font=font; g.textBaseline="middle"; g.textAlign="center"; g.fillText(txt, T.c.width/2, T.c.height/2+2); T.t.needsUpdate=true; };
+  draw(text, opt.bg, opt.fg||"#e6edf3", opt.border);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:T.t, transparent:true, depthTest:opt.depthTest??true, depthWrite:false}));
+  const hgt = opt.h||0.07; sp.scale.set(hgt*T.c.width/T.c.height, hgt, 1); sp.renderOrder = 10;
+  sp.userData.draw = draw; return sp;
+}
+function roundRect(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+
+/* frost texture (procedural ice crystals) */
+const frostTex = (()=>{ const T = canvasTex(512,512), g=T.g; g.fillStyle="rgba(200,235,255,0.35)"; g.fillRect(0,0,512,512);
+  let seed=7; const r=()=>((seed=(seed*16807)%2147483647)/2147483647);
+  for (let i=0;i<90;i++){ const x=r()*512,y=r()*512,L=20+r()*70; g.strokeStyle=`rgba(255,255,255,${0.35+r()*0.5})`; g.lineWidth=1+r()*2;
+    for (let k=0;k<6;k++){ const a=k*Math.PI/3+r()*0.3; g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.cos(a)*L,y+Math.sin(a)*L); g.stroke();
+      for (let j=1;j<3;j++){ const px=x+Math.cos(a)*L*j/3, py=y+Math.sin(a)*L*j/3; g.beginPath(); g.moveTo(px,py); g.lineTo(px+Math.cos(a+0.6)*L*0.25,py+Math.sin(a+0.6)*L*0.25); g.moveTo(px,py); g.lineTo(px+Math.cos(a-0.6)*L*0.25,py+Math.sin(a-0.6)*L*0.25); g.stroke(); } } }
+  T.t.wrapS=T.t.wrapT=THREE.RepeatWrapping; return T.t; })();
+
+/* pumps */
+const PW=0.34, PH=0.25, PD=0.16;
+function makePump(id, y){
+  const g = new THREE.Group(); g.position.set(0.0, y, 0.1); pole.add(g);
+  // clamp to pole
+  mesh(new THREE.BoxGeometry(0.06,0.06,0.1), chrome, g, [0,0,-0.09]);
+  const bodyMat = M(0xd9dfe6,{roughness:.45, metalness:.1});
+  const body = mesh(rbox(PW,PH,PD,0.025), bodyMat, g, [0,0,0]);
+  // bezel + screen
+  mesh(rbox(PW*0.86,PH*0.62,0.01,0.012), M(0x0b1016,{roughness:.3}), g, [0,0.025,PD/2+0.002]);
+  const scr = canvasTex(512,300);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(PW*0.82,PH*0.56), new THREE.MeshBasicMaterial({map:scr.t, toneMapped:false}));
+  screen.position.set(0,0.025,PD/2+0.009); g.add(screen);
+  // keypad dots
+  for (let i=0;i<4;i++) mesh(new THREE.CylinderGeometry(0.011,0.011,0.008,12), M(0x5b6b80), g, [-0.09+i*0.06,-0.095,PD/2+0.003],[Math.PI/2,0,0]);
+  // LED
+  const ledMat = new THREE.MeshBasicMaterial({color:0x2ecc71, toneMapped:false});
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.014,16,12), ledMat); led.position.set(PW/2-0.03, PH/2-0.03, PD/2+0.005); g.add(led);
+  const ledLight = new THREE.PointLight(0x2ecc71, 0.25, 0.5); ledLight.position.copy(led.position).add(new THREE.Vector3(0,0,0.05)); g.add(ledLight);
+  // side label plate
+  const name = label("Pump "+id, {size:56, h:0.05, bg:"rgba(12,17,24,0.85)", border:"#3fd0c9"}); name.position.set(-PW/2-0.10, 0.06, 0.02); g.add(name);
+  // frost shell
+  const frostMat = new THREE.MeshPhysicalMaterial({color:0xcfefff, map:frostTex, transparent:true, opacity:0, roughness:.25, emissive:0x2a6a9a, emissiveIntensity:.5, depthWrite:false});
+  const frost = new THREE.Mesh(rbox(PW+0.03,PH+0.03,PD+0.03,0.03), frostMat); g.add(frost); frost.renderOrder = 5;
+  const frozenLbl = label("FROZEN", {size:64, h:0.065, bg:"rgba(30,70,110,0.92)", fg:"#e8f6ff", border:"#9fd8ff", depthTest:false}); frozenLbl.position.set(0.0, PH/2+0.05, 0.06); frozenLbl.visible=false; g.add(frozenLbl);
+  // ports (world positions)
+  g.updateMatrixWorld(true);
+  return {id, g, body, bodyMat, scr, led, ledMat, ledLight, frost, frostMat, frozenLbl, frostAmt:0,
+    outPort: ()=> new THREE.Vector3(PW/2-0.05, -PH/2-0.01, PD/2-0.04).applyMatrix4(g.matrixWorld),
+    inPort:  ()=> new THREE.Vector3(PW/2-0.05,  PH/2+0.01, 0).applyMatrix4(g.matrixWorld),
+    dataPort:()=> new THREE.Vector3(-PW/2+0.02, -PH/2+0.03, -PD/2+0.01).applyMatrix4(g.matrixWorld),
+    center:  ()=> new THREE.Vector3(0,0,0).applyMatrix4(g.matrixWorld), last:""};
+}
+const pumps = { A: makePump("A", 1.47), B: makePump("B", 1.14) };
+pole.updateMatrixWorld(true);
+
+function drawPumpScreen(p, st){
+  const key = JSON.stringify(st); if (key === p.last) return; p.last = key;
+  const g = p.scr.g, W=512, H=300;
+  const col = {ACTIVE:"#2ecc71", STANDBY:"#9aa7b6", FENCED:"#ff4d4f", FROZEN:"#9fd8ff", "NO LINK":"#5b6b80"}[st.role] || "#9aa7b6";
+  g.fillStyle = st.role==="FENCED" ? "#2a0d10" : (st.role==="FROZEN" ? "#0d1f30" : "#0b1218"); g.fillRect(0,0,W,H);
+  g.fillStyle="#8b9bb0"; g.font="600 30px -apple-system,Helvetica,Arial"; g.textBaseline="top"; g.fillText("PUMP "+p.id, 22, 18);
+  g.textAlign="right"; g.fillText(st.drug||"", W-22, 18); g.textAlign="left";
+  g.fillStyle = col; g.font = "900 84px -apple-system,Helvetica,Arial"; g.fillText(st.role, 20, 66);
+  g.fillStyle="#e6edf3"; g.font="700 64px Menlo,monospace"; g.fillText(st.rate, 20, 176);
+  g.fillStyle="#8b9bb0"; g.font="600 30px -apple-system,Helvetica,Arial"; g.fillText("mL/h", 22 + g.measureText("").width + 64*0.62*st.rate.length + 18, 204);
+  g.fillStyle = col; g.fillRect(0, H-10, W, 10);
+  p.scr.t.needsUpdate = true;
+}
+
+/* interlock (arbiter) box */
+const arb = new THREE.Group(); arb.position.set(0.0, 0.76, 0.09); pole.add(arb);
+mesh(new THREE.BoxGeometry(0.06,0.05,0.1), chrome, arb, [0,0,-0.08]);
+mesh(rbox(0.36,0.25,0.12,0.015), M(0x56606c,{roughness:.6, metalness:.2}), arb, [0,0,0]);
+const arbScr = canvasTex(512,340);
+const arbScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.33,0.22), new THREE.MeshBasicMaterial({map:arbScr.t, toneMapped:false})); arbScreen.position.set(0,0,0.062); arb.add(arbScreen);
+const arbLbl = label("Interlock (arbiter)", {size:52, h:0.045, bg:"rgba(12,17,24,0.85)", border:"#8b9bb0"}); arbLbl.position.set(0, -0.17, 0.04); arb.add(arbLbl);
+pole.updateMatrixWorld(true);
+const arbPort = (id)=> new THREE.Vector3(-0.15, id==="A"?0.05:-0.03, -0.02).applyMatrix4(arb.matrixWorld);
+
+function drawArb(st){
+  const key = JSON.stringify(st); if (key === arbScr.last) return; arbScr.last = key;
+  const g = arbScr.g, W=512, H=340;
+  g.fillStyle="#0b1218"; g.fillRect(0,0,W,H);
+  g.fillStyle="#c9d4e0"; g.font="700 34px -apple-system,Helvetica,Arial"; g.textBaseline="top";
+  g.fillText("LEASE → Pump " + st.owner + "   epoch " + st.epoch, 18, 14);
+  if (st.mode==="nointerlock"){ g.fillStyle="#0b1218"; g.fillRect(0,0,W,48); g.fillStyle="#ff4d4f"; g.font="800 30px -apple-system,Helvetica,Arial"; g.fillText("INTERLOCK OFF (baseline)", 18, 12); }
+  // lease bar
+  g.fillStyle="#1c2733"; g.fillRect(18,52,W-36,34);
+  g.fillStyle = st.expired ? "#ff4d4f" : (st.frac < 0.3 ? "#f5a524" : "#3fd0c9"); g.fillRect(18,52,(W-36)*st.frac,34);
+  g.fillStyle="#0b1218"; g.font="800 26px Menlo,monospace"; g.fillText(st.expired ? "EXPIRED" : Math.round(st.left)+" ms", 26, 56);
+  // clamps
+  ["A","B"].forEach((id,i)=>{
+    const x = 24 + i*248, y = 112, w = 216, h = 206;
+    const cut = st.cut[id];
+    g.strokeStyle = cut ? "#ff4d4f" : "#2e4a5a"; g.lineWidth = 4; roundRect(g,x,y,w,h,14); g.stroke();
+    g.fillStyle = cut ? "#2a0d10" : "#0f1a22"; roundRect(g,x+2,y+2,w-4,h-4,12); g.fill();
+    g.fillStyle="#c9d4e0"; g.font="800 34px -apple-system,Helvetica,Arial"; g.fillText("CLAMP "+id, x+14, y+10);
+    // tube + clamp jaws
+    const cx = x+w/2, cy = y+118;
+    g.strokeStyle = cut ? "#7a3a3a" : "#3fd0c9"; g.lineWidth = 12; g.beginPath(); g.moveTo(x+18,cy); g.lineTo(x+w-18,cy); g.stroke();
+    const jaw = cut ? 8 : 34;
+    g.fillStyle = "#c4ccd6"; g.fillRect(cx-22, cy-jaw-26, 44, 26); g.fillRect(cx-22, cy+jaw, 44, 26);
+    if (cut){ g.strokeStyle="#ff4d4f"; g.lineWidth=14; g.lineCap="round"; g.beginPath(); g.moveTo(cx-60,cy-60); g.lineTo(cx+60,cy+60); g.moveTo(cx+60,cy-60); g.lineTo(cx-60,cy+60); g.stroke(); g.lineCap="butt"; }
+    g.fillStyle = cut ? "#ff4d4f" : "#2ecc71"; g.font="900 34px -apple-system,Helvetica,Arial"; g.textAlign="right"; g.fillText(cut ? "CUT" : "OPEN", x+w-12, y+h-44); g.textAlign="left";
+  });
+  arbScr.t.needsUpdate = true;
+}
+
+/* tubes and flow particles */
+function tube(points, radius, color, opacity=0.55){
+  const curve = new THREE.CatmullRomCurve3(points, false, "centripetal");
+  const mat = new THREE.MeshPhysicalMaterial({color, transparent:true, opacity, roughness:.2, metalness:0, emissive:0x000000});
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, radius, 10, false), mat); scene.add(m);
+  return {curve, mesh:m, mat};
+}
+const Y = new THREE.Vector3(-0.42, 0.80, 0.70);       // Y-connector (hangs between pole and arm)
+function sag(a,b,drop,n=6){ const pts=[]; for(let i=0;i<=n;i++){ const t=i/n; const p=a.clone().lerp(b,t); p.y -= Math.sin(Math.PI*t)*drop; pts.push(p);} return pts; }
+const outA = pumps.A.outPort(), outB = pumps.B.outPort();
+const lineA = tube([outA, outA.clone().add(new THREE.Vector3(0.05,-0.15,0.05)), new THREE.Vector3(-0.62,0.72,0.72), new THREE.Vector3(-0.50,0.80,0.71), Y], 0.0065, 0xbfe8ff);
+const lineB = tube([outB, outB.clone().add(new THREE.Vector3(0.04,-0.10,0.04)), new THREE.Vector3(-0.60,0.66,0.66), new THREE.Vector3(-0.49,0.76,0.69), Y], 0.0065, 0xbfe8ff);
+const lineC = tube([Y, new THREE.Vector3(-0.32,0.70,0.66), new THREE.Vector3(-0.15,0.70,0.52), new THREE.Vector3(CANNULA.x-0.03, CANNULA.y+0.01, CANNULA.z+0.08), CANNULA], 0.0075, 0xbfe8ff);
+// bag -> pump feed lines (decorative)
+pole.updateMatrixWorld(true);
+const bagOut = new THREE.Vector3(0.12,1.72,0).applyMatrix4(pole.matrixWorld);
+tube([bagOut, bagOut.clone().add(new THREE.Vector3(0.12,-0.05,0.08)), pumps.A.inPort()], 0.004, 0xbfe8ff, .35);
+tube([bagOut, bagOut.clone().add(new THREE.Vector3(0.18,-0.18,0.1)), pumps.A.inPort().add(new THREE.Vector3(0.08,-0.2,0.06)), pumps.B.inPort()], 0.004, 0xbfe8ff, .35);
+// Y-connector
+const yMat = M(0xeef3f7,{roughness:.3, emissive:0x000000});
+const yConn = mesh(new THREE.CylinderGeometry(0.018,0.012,0.06,12), yMat, scene, [Y.x,Y.y,Y.z],[0.3,0,0.9]);
+const yGlow = new THREE.Sprite(new THREE.SpriteMaterial({map:(()=>{const T=canvasTex(128,128); const gr=T.g.createRadialGradient(64,64,0,64,64,64); gr.addColorStop(0,"rgba(255,90,90,1)"); gr.addColorStop(0.35,"rgba(255,60,60,.45)"); gr.addColorStop(1,"rgba(255,40,40,0)"); T.g.fillStyle=gr; T.g.fillRect(0,0,128,128); return T.t;})(), transparent:true, depthWrite:false, blending:THREE.AdditiveBlending}));
+yGlow.position.copy(Y); yGlow.scale.set(0.5,0.5,1); yGlow.material.opacity=0; scene.add(yGlow);
+const yLight = new THREE.PointLight(0xff3b3b, 0, 1.6); yLight.position.copy(Y).add(new THREE.Vector3(0,0.05,0.1)); scene.add(yLight);
+const ddLbl = label("DOUBLE DOSE", {size:72, h:0.085, bg:"rgba(122,17,19,0.95)", fg:"#ffffff", border:"#ff4d4f", depthTest:false});
+ddLbl.position.copy(Y).add(new THREE.Vector3(0.12,0.20,0.05)); ddLbl.visible=false; scene.add(ddLbl);
+const yLbl = label("Y-connector → patient", {size:40, h:0.035, fg:"#8b9bb0"}); yLbl.position.copy(Y).add(new THREE.Vector3(0.08,-0.09,0.08)); scene.add(yLbl);
+
+function particles(line, n, size, color){
+  const geo = new THREE.SphereGeometry(size, 8, 6);
+  const mat = new THREE.MeshBasicMaterial({color, toneMapped:false, transparent:true, opacity:.95});
+  const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled=false; scene.add(im);
+  return {line, im, mat, n, phase:0, flow:0, scale:0};
+}
+const pA = particles(lineA, 36, 0.0075, 0x3fd0c9), pB = particles(lineB, 36, 0.0075, 0x3fd0c9), pC = particles(lineC, 30, 0.0085, 0x3fd0c9);
+const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpS = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+function updParticles(P, targetFlow, rate, dt){
+  P.flow += (targetFlow - P.flow) * Math.min(1, dt*6);
+  const f = Math.max(0, P.flow / Math.max(rate,1));
+  P.phase = (P.phase + dt * 0.10 * f) % 1;
+  P.scale += ((f > 0.04 ? Math.min(1.25, 0.65 + 0.35*f) : 0) - P.scale) * Math.min(1, dt*5);
+  for (let i=0;i<P.n;i++){
+    const u = (i/P.n + P.phase) % 1;
+    P.line.curve.getPointAt(u, tmpV);
+    const s = P.scale * (0.85 + 0.15*Math.sin(i*1.7));
+    tmpS.set(s,s,s); tmpM.compose(tmpV, tmpQ, tmpS); P.im.setMatrixAt(i, tmpM);
+  }
+  P.im.instanceMatrix.needsUpdate = true;
+}
+
+/* data cables pump -> interlock, breakable */
+function makeCable(id){
+  const a = pumps[id].dataPort(), b = arbPort(id);
+  const mid = a.clone().lerp(b,0.5).add(new THREE.Vector3(-0.07,0,0.06).applyQuaternion(pole.quaternion));
+  const curve = new THREE.CatmullRomCurve3([a, a.clone().lerp(mid,0.5).add(new THREE.Vector3(-0.04,0,0)), mid, mid.clone().lerp(b,0.5), b]);
+  const mat = M(0xf5a524,{roughness:.5, emissive:0x3a2600, emissiveIntensity:.6});
+  const half1 = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curve.getPoints(40).slice(0,21)), 40, 0.006, 8), mat);
+  const half2 = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curve.getPoints(40).slice(20)), 40, 0.006, 8), mat);
+  scene.add(half1, half2);
+  const gapPt = curve.getPointAt(0.5);
+  const sparkGeo = new THREE.BufferGeometry(); const N=40; const pos = new Float32Array(N*3); sparkGeo.setAttribute("position", new THREE.BufferAttribute(pos,3));
+  const spark = new THREE.Points(sparkGeo, new THREE.PointsMaterial({color:0xffd27a, size:0.018, transparent:true, opacity:0, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false}));
+  scene.add(spark);
+  const vel = Array.from({length:N},()=>new THREE.Vector3()); const age = new Float32Array(N).fill(9);
+  // pulse dots travelling on cable (heartbeat packets)
+  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.008,8,6), new THREE.MeshBasicMaterial({color:0xffe2a8, toneMapped:false}), 3); dots.frustumCulled=false; scene.add(dots);
+  return {id, curve, mat, half1, half2, gapPt, spark, pos, vel, age, dots, broken:0, ph:Math.random()};
+}
+const cables = { A: makeCable("A"), B: makeCable("B") };
+function updCable(cb, broken, alive, dt, t){
+  cb.broken += ((broken?1:0) - cb.broken) * Math.min(1, dt*4);
+  const k = cb.broken;
+  const red = new THREE.Color(0xf5a524).lerp(new THREE.Color(0xff3b3b), k);
+  cb.mat.color.copy(red); cb.mat.emissive.copy(red).multiplyScalar(0.35);
+  const sep = cb.gapPt.clone().normalize().multiplyScalar(0); // placeholder
+  const dir = cb.curve.getTangentAt(0.5).multiplyScalar(0.05*k);
+  cb.half1.position.copy(dir).multiplyScalar(-1).add(new THREE.Vector3(0,-0.02*k,0)); cb.half2.position.copy(dir).add(new THREE.Vector3(0,-0.03*k,0));
+  cb.half1.rotation.z = 0;
+  // sparks
+  let any=false;
+  for (let i=0;i<cb.age.length;i++){
+    cb.age[i] += dt;
+    if (broken && cb.age[i] > 0.5 && Math.random() < dt*14){ cb.age[i]=0; cb.vel[i].set((Math.random()-.5)*0.6, Math.random()*0.5+0.1, (Math.random()-.5)*0.6); cb.pos.set([cb.gapPt.x,cb.gapPt.y,cb.gapPt.z], i*3); }
+    if (cb.age[i] < 0.5){ any=true; cb.vel[i].y -= 1.2*dt; cb.pos[i*3]+=cb.vel[i].x*dt; cb.pos[i*3+1]+=cb.vel[i].y*dt; cb.pos[i*3+2]+=cb.vel[i].z*dt; }
+    else { cb.pos[i*3+1] = -10; }
+  }
+  cb.spark.geometry.attributes.position.needsUpdate = true;
+  cb.spark.material.opacity = broken ? 0.95 : 0;
+  // heartbeat packets
+  for (let i=0;i<3;i++){
+    const u = ((t*0.9 + cb.ph + i/3) % 1);
+    const show = alive && !(broken && u > 0.45);
+    cb.curve.getPointAt(u, tmpV); const s = show ? 1 : 0; tmpS.set(s,s,s); tmpM.compose(tmpV,tmpQ,tmpS); cb.dots.setMatrixAt(i,tmpM);
+  }
+  cb.dots.instanceMatrix.needsUpdate = true;
+}
+const partLbl = { A: label("LINK LOST", {size:52, h:0.05, bg:"rgba(122,17,19,0.9)", fg:"#fff", depthTest:false}), B: label("LINK LOST", {size:52, h:0.05, bg:"rgba(122,17,19,0.9)", fg:"#fff", depthTest:false}) };
+for (const id of ["A","B"]){ partLbl[id].position.copy(cables[id].gapPt).add(new THREE.Vector3(0.0, 0.0, 0.10)); partLbl[id].visible=false; scene.add(partLbl[id]); }
+
+/* ======================= derive situation ======================= */
+const D = { owner:null, prevOwner:null, push:null, wake:{A:-1e9,B:-1e9}, wasFrozen:{A:false,B:false}, part:{A:0,B:0}, partT:{A:-1e9,B:-1e9} };
+function resetDerived(){ Object.assign(D,{owner:null, prevOwner:null, push:null, wake:{A:-1e9,B:-1e9}, wasFrozen:{A:false,B:false}, part:{A:0,B:0}, partT:{A:-1e9,B:-1e9}}); }
+const num = v => (typeof v === "number" && isFinite(v)) ? v : (v!=null && !isNaN(+v) ? +v : null);
+function derive(){
+  const now = clockNow(), C = S.C, cFresh = C && (now - S.Ct) < 2.0;
+  const order = (C && C.order) || {};
+  const rate = num(order.rate) || num(S.P.A && S.P.A.rate_set_ml_h) || num(S.P.B && S.P.B.rate_set_ml_h) || 100;
+  const drug = order.drug || (S.P.A && S.P.A.drug) || (S.P.B && S.P.B.drug) || "";
+  const mode = (C && C.mode) || "interlock";
+  const out = {now, rate, drug, mode, owner: C ? C.owner : "none", epoch: C ? C.epoch : 0, cFresh,
+    leftMs: C ? num(C.lease_left_ms)||0 : 0, expired: C ? !!C.owner_expired : false, lineFlow: C ? num(C.line_flow)||0 : 0, p:{}};
+  for (const id of ["A","B"]){
+    const cp = (C && C.pumps && C.pumps[id]) || {};
+    const pt = S.P[id], pFresh = pt && (now - S.Pt[id]) < 1.2;
+    const seenAge = num(cp.last_seen_age_ms), hbAge = num(cp.last_hb_age_ms);
+    const partition = !!(C && C.partition && C.partition[id]);
+    const frozen = S.vmFrozen[id] || (!partition && seenAge != null && seenAge > 400) || (!partition && !pFresh && pt != null && (seenAge == null || seenAge > 400));
+    let role = (pFresh && pt.twin_role) || cp.role || (pt && pt.twin_role) || "NO LINK";
+    const cut = !!(C && C.cut && C.cut[id]);
+    const counted = !!cp.counted;
+    const flow = counted ? (num(cp.flow) || 0) : (mode==="nointerlock" ? (num(cp.flow)||0) : 0);
+    const fenced = role === "FENCED";
+    const rateShown = frozen ? "--" : (role==="ACTIVE" ? (num(pt && pt.flow_ml_h) ?? num(cp.flow) ?? 0) : 0).toFixed(1);
+    out.p[id] = {role: frozen ? "FROZEN" : role, rawRole: role, frozen, partition, cut, counted, flow, fenced, hbAge, rateShown};
+    // transitions
+    if (D.wasFrozen[id] && !frozen) D.wake[id] = now;
+    D.wasFrozen[id] = frozen;
+    if (partition && !D.part[id]) D.partT[id] = now;
+    D.part[id] = partition;
+  }
+  if (C && C.owner && C.owner !== "none"){
+    if (D.prevOwner && D.prevOwner !== C.owner) D.push = {id:C.owner, t:now};
+    D.prevOwner = C.owner;
+  }
+  out.dual = (out.p.A.counted && out.p.B.counted) || (mode==="nointerlock" && out.p.A.flow > rate*0.3 && out.p.B.flow > rate*0.3);
+  return out;
+}
+function caption(d){
+  const o = id => id==="A" ? "B" : "A";
+  const owner = d.owner, A = d.p.A, B = d.p.B;
+  const sub = `owner ${owner} · epoch ${d.epoch} · line ${d.lineFlow.toFixed(0)} mL/h of ${d.rate.toFixed(0)}`;
+  if (!S.C) return {m:"Waiting for arbiter telemetry…", s:"", cls:""};
+  if (d.dual) return {m:"Interlock OFF: both pumps push into one line — DOUBLE DOSE", s:sub, cls:"alarm"};
+  for (const id of ["A","B"]){
+    const p = d.p[id], q = o(id);
+    if (p.partition && owner === q) return {m:`Pump ${id} cut off from the interlock — ${id} stops itself, Pump ${q} takes over`, s:sub, cls:"warn"};
+    if (p.partition) return {m:`Network partition: Pump ${id} lost contact with the interlock`, s:sub, cls:"warn"};
+  }
+  for (const id of ["A","B"]){
+    const p = d.p[id], q = o(id);
+    if (p.frozen && owner === q) return {m:`Pump ${id} frozen — interlock cuts ${id}, Pump ${q} takes over`, s:sub, cls:"frost"};
+    if (p.frozen) return {m:`Pump ${id} frozen — lease running out…`, s:sub, cls:"frost"};
+  }
+  for (const id of ["A","B"]){
+    const p = d.p[id];
+    if (p.fenced || (d.now - D.wake[id] < 6 && owner !== id)) return {m:`Pump ${id} wakes with a stale lease — interlock keeps it FENCED, no double dose`, s:sub, cls:"alarm"};
+  }
+  if (d.mode === "nointerlock") return {m:`Baseline mode: interlock disabled (no fencing)`, s:sub, cls:"warn"};
+  if (owner && owner !== "none"){
+    const q = o(owner);
+    const qs = d.p[q].cut ? `Pump ${q} held off (clamp cut)` : `Pump ${q} on standby`;
+    return {m:`Normal: Pump ${owner} delivers ${d.drug} ${d.rate.toFixed(0)} mL/h — ${qs}`, s:sub, cls:""};
+  }
+  return {m:"No pump holds the lease — line stopped", s:sub, cls:"warn"};
+}
+
+/* ======================= camera ======================= */
+const TARGET0 = new THREE.Vector3(-0.86, 1.0, 0.30);
+const CAM0 = new THREE.Vector3(0.55, 1.45, 3.05);
+let pushK = 0;
+function placeCamera(t, d, dt){
+  // push-in envelope: 0 -> 1 over 1.2 s, hold 1.6 s, back over 1.6 s
+  let want = 0, pid = null;
+  if (D.push){ const a = d.now - D.push.t; pid = D.push.id; want = a < 0 ? 0 : a < 1.2 ? a/1.2 : a < 2.8 ? 1 : a < 4.4 ? 1-(a-2.8)/1.6 : 0; if (a > 4.4) D.push = null; }
+  pushK += (want - pushK) * Math.min(1, dt*3);
+  const e = pushK*pushK*(3-2*pushK);
+  const orbit = ORBIT ? Math.sin(t*0.12)*0.22 : 0;
+  const rel = CAM0.clone().sub(TARGET0); const r = rel.length(); const az = Math.atan2(rel.x, rel.z) + orbit; const el = Math.asin(rel.y/r) + (ORBIT ? Math.sin(t*0.07)*0.03 : 0);
+  const base = new THREE.Vector3(TARGET0.x + r*Math.cos(el)*Math.sin(az), TARGET0.y + r*Math.sin(el), TARGET0.z + r*Math.cos(el)*Math.cos(az));
+  let tgt = TARGET0.clone();
+  if (pid && e > 0){
+    const pc = pumps[pid].center();
+    tgt.lerp(pc, 0.35*e);
+    const toward = pc.clone().sub(base).multiplyScalar(0.12*e);
+    base.add(toward);
+  }
+  camera.position.copy(base); camera.lookAt(tgt);
+}
+
+/* ======================= loop ======================= */
+const capEl = document.getElementById("cap"), capM = document.getElementById("capm"), capS = document.getElementById("caps"), fpsEl = document.getElementById("fps");
+function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w,h,false); camera.aspect = w/h;
+  camera.fov = w/h < 1 ? 38 : 32; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+let lastT = performance.now()/1000, frames = 0, fpsT = lastT, lastCap = "";
+window.__fps = 0;
+function frame(){
+  const T = performance.now()/1000, dt = Math.min(0.1, T - lastT); lastT = T;
+  const d = derive();
+  // pumps visual
+  for (const id of ["A","B"]){
+    const P = pumps[id], st = d.p[id];
+    drawPumpScreen(P, {role: st.role, rate: st.rateShown, drug: d.drug});
+    const ledCol = st.frozen ? 0x7cc4ff : (st.fenced || (st.cut && st.rawRole !== "ACTIVE") ? 0xff4d4f : (st.rawRole === "ACTIVE" ? 0x2ecc71 : 0x6b7785));
+    const blink = (st.fenced) ? (Math.sin(T*10) > 0 ? 1 : 0.25) : (st.rawRole==="ACTIVE" ? 0.8+0.2*Math.sin(T*4) : 1);
+    P.ledMat.color.setHex(ledCol).multiplyScalar(blink); P.ledLight.color.setHex(ledCol); P.ledLight.intensity = 0.3*blink;
+    P.frostAmt += ((st.frozen?1:0) - P.frostAmt) * Math.min(1, dt*2.5);
+    P.frostMat.opacity = 0.75*P.frostAmt; P.frost.visible = P.frostAmt > 0.01;
+    P.bodyMat.color.setHex(0xd9dfe6).lerp(new THREE.Color(0x8fc6ee), P.frostAmt);
+    P.frozenLbl.visible = st.frozen;
+    // cable
+    updCable(cables[id], st.partition, !st.frozen && !st.partition, dt, T);
+    partLbl[id].visible = st.partition;
+  }
+  drawArb({owner:d.owner, epoch:d.epoch, frac: d.expired ? 1 : Math.min(1, d.leftMs/250), left:d.leftMs, expired:d.expired, cut:{A:d.p.A.cut, B:d.p.B.cut}, mode:d.mode});
+  // flows
+  updParticles(pA, d.p.A.flow, d.rate, dt); updParticles(pB, d.p.B.flow, d.rate, dt);
+  updParticles(pC, d.lineFlow, d.rate, dt);
+  const ddK = d.dual ? 1 : 0;
+  pC.mat.color.setHex(d.dual ? 0xff4d4f : 0x3fd0c9);
+  yGlow.material.opacity += (ddK*(0.75+0.25*Math.sin(T*8)) - yGlow.material.opacity) * Math.min(1, dt*6);
+  yLight.intensity = yGlow.material.opacity * 2.2;
+  ddLbl.visible = d.dual; lineC.mat.emissive.setHex(d.dual ? 0x551010 : 0x000000);
+  yMat.emissive.setHex(d.dual ? 0x7a1113 : 0x000000);
+  // caption
+  const c = caption(d); const ck = c.m+"|"+c.s+"|"+c.cls;
+  if (ck !== lastCap){ lastCap = ck; capM.textContent = c.m; capS.textContent = c.s; capEl.className = c.cls; }
+  placeCamera(T, d, dt);
+  renderer.render(scene, camera);
+  frames++; if (T - fpsT > 1){ window.__fps = frames/(T-fpsT); fpsEl.textContent = window.__fps.toFixed(0)+" fps"; frames=0; fpsT=T; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__ready = true;
+</script>
+</body>
+</html>

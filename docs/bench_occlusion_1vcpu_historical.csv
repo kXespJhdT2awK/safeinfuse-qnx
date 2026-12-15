@@ -1,0 +1,21 @@
+trial,mode,run,run_at,env,duration_s,detected,latency_us,host_rtt_ms,alarm,state,peak_pressure_mmHg,acked,pass,note,recovery_s,prefault_alarms,sys_stalls_during_run
+occlusion,isolated,1,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.33,1,51.9,969.4,OCCLUSION,SAFE_STOP,493.4,1,1,,0.1,0,0
+occlusion,isolated,2,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.42,1,46.8,967.5,OCCLUSION,SAFE_STOP,493.4,1,1,,0.12,0,0
+occlusion,isolated,3,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.28,1,176.4,1003.2,OCCLUSION,SAFE_STOP,493.5,1,1,,0.12,0,0
+occlusion,isolated,4,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.37,1,51.3,1088.8,OCCLUSION,SAFE_STOP,480.1,1,1,,0.08,0,1
+occlusion,isolated,5,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.48,1,47.5,1010.9,OCCLUSION,SAFE_STOP,491.3,1,1,,0.13,0,0
+occlusion,isolated,6,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.29,1,61.2,977.0,OCCLUSION,SAFE_STOP,488.6,1,1,,0.1,0,0
+occlusion,isolated,7,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.35,1,70.5,1004.9,OCCLUSION,SAFE_STOP,491.5,1,1,,0.1,0,0
+occlusion,isolated,8,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.52,1,53.2,1069.9,OCCLUSION,SAFE_STOP,481.5,1,1,,0.18,0,0
+occlusion,isolated,9,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.29,1,49.9,941.9,OCCLUSION,SAFE_STOP,485.1,1,1,,0.1,0,1
+occlusion,isolated,10,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.39,1,45.7,1065.8,OCCLUSION,SAFE_STOP,491.0,1,1,,0.13,0,0
+occlusion,isolated,11,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.61,1,42.5,1082.8,OCCLUSION,SAFE_STOP,493.5,1,1,,0.11,0,0
+occlusion,isolated,12,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.24,1,43.4,993.9,OCCLUSION,SAFE_STOP,491.1,1,1,,0.11,0,0
+occlusion,isolated,13,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.46,1,53.8,1080.6,OCCLUSION,SAFE_STOP,493.5,1,1,,0.15,0,0
+occlusion,isolated,14,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.82,1,53.6,977.3,OCCLUSION,SAFE_STOP,489.3,1,1,,0.37,0,1
+occlusion,isolated,15,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",4.72,1,48.6,1352.0,OCCLUSION,SAFE_STOP,493.4,1,1,,0.41,0,0
+occlusion,isolated,16,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.53,1,51.4,977.1,OCCLUSION,SAFE_STOP,493.8,1,1,,0.09,0,0
+occlusion,isolated,17,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.46,1,59.0,1065.9,OCCLUSION,SAFE_STOP,489.2,1,1,,0.1,0,0
+occlusion,isolated,18,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.28,1,56.1,959.0,OCCLUSION,SAFE_STOP,473.5,1,1,,0.13,0,1
+occlusion,isolated,19,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.3,1,53.3,979.5,OCCLUSION,SAFE_STOP,490.5,1,1,,0.09,0,0
+occlusion,isolated,20,2026-12-15T21:44:21+09:00,"QNX SDP 8.0, x86_64 guest (1 vCPU, 1 GB) on QEMU+KVM, nested in an 8-vCPU Ubuntu 22.04 VM",3.58,1,41.8,1052.7,OCCLUSION,SAFE_STOP,493.3,1,1,,0.15,0,0
